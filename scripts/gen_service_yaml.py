@@ -172,12 +172,27 @@ def mail_manifest(d: Deployment = GENERIC) -> dict[str, Any]:
         "credentials": {
             "methods": ["per_user"],
             "label": "Stalwart login (address:app-password)",
-            "helpText": "Create an app password in Stalwart (Account › Credentials › App Passwords) and enter it as "
+            "helpText": "Create an app password in the Stalwart web interface (Credentials › App Passwords) and enter it as "
             "your-address@domain:app-password. Never your account password.",
             "tutorial": {
                 "steps": [
-                    {"text": "Sign in to the Stalwart web interface and open Account › Credentials › App Passwords."},
-                    {"text": "Create an app password named 'MCP Hub' (permissions: Inherit). It is shown once."},
+                    {
+                        "text": "Sign in to the Stalwart web interface with your mail address and your mail password. "
+                        "If the sign-in fails, do not try again: ask your admin. "
+                        "Stalwart blocks your network address after failed sign-ins.",
+                        # The hub fills ${STALWART_URL} from the service's stored values when it serves the
+                        # tutorial. A URL fixed in this manifest sits in the container env, which the hub
+                        # cannot read there, so it is written into the link directly.
+                        "link": {
+                            "url": f"{d.stalwart_url.rstrip('/')}/account" if d.stalwart_url else "${STALWART_URL}/account",
+                            "label": "Open the Stalwart web interface",
+                        },
+                    },
+                    {
+                        "text": "Open Credentials › App Passwords and click 'Create App password'. Description: MCP Hub. "
+                        "Leave the permissions at 'Same permissions as account' and click Create. "
+                        "The secret is shown once: copy it."
+                    },
                     {"text": "Your mail address:", "input": {"key": "user", "label": "Mail address", "type": "text"}},
                     {"text": "The app password:", "input": {"key": "password", "label": "App password", "type": "password"}},
                 ],
@@ -202,14 +217,15 @@ def admin_manifest() -> dict[str, Any]:
         "credentials": {
             "methods": ["per_user"],
             "label": "Stalwart admin API key",
-            "helpText": "Each administrator creates their own API key in Stalwart (Account › Credentials › API Keys), "
+            "helpText": "Each administrator creates their own API key in the Stalwart web interface (Credentials › API Keys), "
             "restricted to the hub's IP addresses. Never share keys.",
             "tutorial": {
                 "steps": [
-                    {"text": "Sign in to Stalwart with your administrator account and open Account › Credentials › API Keys."},
+                    {"text": "Sign in to the Stalwart web interface with your administrator account and open Credentials › API Keys."},
                     {
-                        "text": "Create a key named 'MCP Hub' with permissions Inherit, allowed IPs = the hub server's "
-                        "addresses, and an expiry date. The secret (API_…) is shown once."
+                        "text": "Create a key named 'MCP Hub' with 'Same permissions as account', an expiry date and, under "
+                        "Restrictions, the hub server's addresses as Allowed IPs (click Add beside the field). "
+                        "The secret (API_…) is shown once."
                     },
                     {"text": "Paste the key:", "input": {"key": "token", "label": "API key", "type": "password"}},
                 ],
