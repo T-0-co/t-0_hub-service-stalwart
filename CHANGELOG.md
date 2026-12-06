@@ -3,6 +3,16 @@
 Version stamps that must always match: `src/stalwart_mcp/__init__.py` (`__version__`), `pyproject.toml`,
 both generated manifests and the first entry below. `tests/test_versions.py` checks it.
 
+## [0.2.1] (2026-12-06)
+
+The connect wizard leads a user to the right screen. Found in the first walk with a real user on hub.t-0.co.
+
+### Changed
+
+* **Step 1 of the wizard links to the Stalwart web interface.** The hub fills `${STALWART_URL}` from the service's stored values. A URL fixed in the manifest is written into the link directly.
+* Step 1 warns that a failed sign-in must not be repeated, because Stalwart blocks the network address.
+* The wizard texts of both manifests use the labels of the Stalwart web interface: `Credentials › App Passwords` and `Same permissions as account`, not `Account › …` and `Inherit`.
+
 ## [0.2.0] (2026-10-02)
 
 Shared mailboxes: one login works in several mailboxes, via Stalwart's mailbox ACLs.
