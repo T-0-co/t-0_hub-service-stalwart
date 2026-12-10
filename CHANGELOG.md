@@ -3,6 +3,13 @@
 Version stamps that must always match: `src/stalwart_mcp/__init__.py` (`__version__`), `pyproject.toml`,
 both generated manifests and the first entry below. `tests/test_versions.py` checks it.
 
+## [0.2.2] (2026-12-10)
+
+### Security
+
+* The image takes the current Debian fixes at build time and carries no pip. Ten high findings of the image scan were the reason.
+* CI builds without a layer cache, so every build runs the upgrade step again.
+
 ## [0.2.1] (2026-12-06)
 
 The connect wizard leads a user to the right screen. Found in the first walk with a real user on hub.t-0.co.

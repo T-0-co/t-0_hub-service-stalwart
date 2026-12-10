@@ -11,6 +11,10 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.13-slim
+# The base image lags behind Debian's security fixes. pip is not needed at runtime (the venv comes from
+# the build stage), and the packages it bundles carry advisories that a rebuild cannot fix.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+  && python -m pip uninstall -y pip --root-user-action=ignore
 # No fixed UID: 1000 is taken on some hosts this runs on.
 RUN useradd --create-home --shell /usr/sbin/nologin stalwart
 WORKDIR /app
