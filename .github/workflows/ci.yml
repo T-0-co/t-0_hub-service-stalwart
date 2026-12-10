@@ -64,5 +64,6 @@ jobs:
           tags: ${{ steps.tags.outputs.list }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No layer cache: it would freeze the apt upgrade step at its first run.
+          pull: true
+          no-cache: true
