@@ -1,6 +1,6 @@
 """Async JMAP client for Stalwart (RFC 8620/8621 plus Stalwart's management objects).
 
-Operating rules, all learned against a production Stalwart (0.16):
+Operating rules, learned against a production Stalwart 0.16 and checked against 1.3.2:
 
 @warn   Authentication failures are never retried (see errors.AuthRejected). Stalwart
         bans the source IP for every account behind it, and a banned IP looks like a
@@ -10,7 +10,9 @@ Operating rules, all learned against a production Stalwart (0.16):
 @gotcha A bad `sinceState` on Email/changes answers HTTP 400 for the WHOLE request, not
         as a method error, and takes down every other call batched with it. Changes
         calls therefore always go alone (`isolated=True`), and both the 400 and the
-        method error `cannotCalculateChanges` mean "full resync needed".
+        method error `cannotCalculateChanges` mean "full resync needed". Stalwart 1.x
+        answers the method error `invalidArguments` ("invalid JMAP State …") instead of
+        the 400; ops.list_changes treats all three alike.
 @gotcha The request beyond `maxConcurrentRequests` is rejected immediately
         (urn:ietf:params:jmap:error:limit), not queued. Hence the semaphore in Throttle
         and a short backoff on that error.
@@ -48,6 +50,7 @@ SIEVE = "urn:ietf:params:jmap:sieve"
 QUOTA = "urn:ietf:params:jmap:quota"
 BLOB = "urn:ietf:params:jmap:blob"
 PRINCIPALS = "urn:ietf:params:jmap:principals"
+PRINCIPALS_OWNER = "urn:ietf:params:jmap:principals:owner"
 MANAGEMENT = "urn:stalwart:jmap"
 
 SESSION_TTL = 300.0
@@ -102,6 +105,31 @@ class Session:
 
     def account_has(self, account_id: str, capability: str) -> bool:
         return capability in self.accounts.get(account_id, {}).get("accountCapabilities", {})
+
+    @property
+    def is_v1(self) -> bool:
+        """Is this Stalwart 1.x? (No request needed; the session does not name a version.)
+
+        @gotcha 1.x puts `principals:owner` into the capabilities of every account
+                (jmap/src/api/session.rs, `jmap_account`); 0.16 filters it out of all of
+                them. The session is cached for SESSION_TTL, so for up to five minutes
+                after a server upgrade this still gives the old answer.
+        """
+        return any(PRINCIPALS_OWNER in acc.get("accountCapabilities", {}) for acc in self.accounts.values())
+
+    def is_owner(self, account_id: str) -> bool:
+        """May this login use the owner-only parts (sending, identities, Sieve, vacation, quota)?
+
+        @gotcha `isPersonal` is false for shared mailboxes AND for the mailboxes of groups the
+                login is a member of. Members count as owners and may send. Only 1.x lets a
+                client tell the two apart: it leaves submission, Sieve, vacation and quota out
+                of the accountCapabilities of accounts that are merely shared. 0.16 lists them
+                everywhere, so there every non-personal account is treated as shared.
+        """
+        account = self.accounts.get(account_id, {})
+        if account.get("isPersonal", True):
+            return True
+        return self.is_v1 and self.account_has(account_id, SUBMISSION)
 
     def download_url(self, account_id: str, blob_id: str, name: str, mime: str) -> str:
         return (

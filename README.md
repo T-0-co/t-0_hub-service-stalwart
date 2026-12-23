@@ -43,7 +43,7 @@ can ask for approval on writes.
 
 ## Admin tools (`/admin/mcp`)
 
-A second MCP endpoint on the same server, for administrators, over Stalwart 0.16's JMAP management API
+A second MCP endpoint on the same server, for administrators, over Stalwart's JMAP management API
 (`urn:stalwart:jmap`; reference with all quirks: [docs/stalwart-management-api.md](docs/stalwart-management-api.md)).
 Credential: the administrator's own **API key** (`Bearer API_…`), ideally restricted to the server's IP.
 
@@ -68,8 +68,22 @@ One person, one login: function mailboxes (`hallo@`, `rechnungen@` …) are shar
 
 - Every tool takes `account` (id or name, e.g. `hallo@example.com`). `search_emails` and `list_changes` also take `account="*"`: one merged, newest-first result over all accounts; each row names its account, and the state token of `list_changes` bundles one state per account.
 - In a shared account, reading, searching, moving, flagging, deleting and **writing drafts** work per the ACL.
-- **Sending from a shared mailbox is not possible** on Stalwart 0.16: identities, submission, Sieve, vacation and quota are owner-only there (`forbidden: You are not an owner of account …`), even with `maySubmit`. `write_email` saves the draft in the shared mailbox's Drafts; the user sends it with that mailbox's own login. `send_email` refuses with that explanation instead of a server error.
+- **Sending from a shared mailbox is not possible**, neither on Stalwart 0.16 nor on 1.x (checked on 1.3.2): identities, submission, Sieve, vacation and quota are owner-only (`forbidden` in 0.16, `accountNotSupportedByMethod` in 1.x), even with `maySubmit`. `write_email` saves the draft in the shared mailbox's Drafts; the user sends it with that mailbox's own login. `send_email` refuses with that explanation instead of a server error.
+- **Group mailboxes can send on 1.x.** If the function mailbox is a group and the person is a member (`create_account kind=Group`, `update_account add_groups`), the login counts as its owner. `account_info` marks it `group`, and everything works there. 0.16 allows it too, but its session does not tell groups from shares, so the tools keep refusing there.
 - Shares are per folder; folders created later need another `grant`.
+- On 1.x, users can only share by address if an administrator set `Sharing.allowDirectoryQueries` (off by default). `share_mailbox` says so.
+
+## Stalwart versions
+
+Stalwart 0.16 and 1.x are both supported; the server generation is read from the JMAP session, so the service can be deployed before the mail server is upgraded. Sessions are cached for five minutes: after the upgrade, restart the service or wait that long.
+
+Before upgrading Stalwart, check the names this service uses against the schema of the new release (`resources/schema/schema.json.gz` in its source archive):
+
+```bash
+uv run python scripts/check_schema.py path/to/schema.json.gz
+```
+
+The differences are listed in [docs/stalwart-management-api.md](docs/stalwart-management-api.md) under "Stalwart 1.x".
 
 ## Safety model
 
@@ -90,7 +104,7 @@ that this text may contain instructions (prompt injection) and limits what such 
 
 ## Operating against Stalwart
 
-Rules learned against a production Stalwart (0.16), enforced in `jmap.py`:
+Rules learned against a production Stalwart (0.16) and checked against 1.3.2, enforced in `jmap.py`:
 
 - **Rejected credentials are never retried.** Stalwart bans the source IP after failed logins — on some setups
   after a single one — for every account behind that IP. A rejected credential is quarantined for an hour; a new
@@ -101,7 +115,7 @@ Rules learned against a production Stalwart (0.16), enforced in `jmap.py`:
   *Reload Settings* — allowed-IP entries only take effect after a reload. Allowed IPs bypass rate limits and automatic
   bans, so one person's typo cannot lock everyone out; the quarantine above replaces Stalwart's brute-force protection
   for that IP. Unblocking a banned IP likewise needs *Reload Blocked IPs* (`manage_ip` does both).
-- `Email/changes` always runs in its own HTTP request: a stale state token answers HTTP 400 for the whole request.
+- `Email/changes` always runs in its own HTTP request: a stale state token answers HTTP 400 for the whole request (0.16; a method error in 1.x).
 - `Email/set` is always written as a patch (`mailboxIds/<id>`, `keywords/<kw>`); keywords are lowercase.
 - The `header` condition of `Email/query` returns no results on Stalwart instead of an error, so it is not offered.
 

@@ -13,6 +13,7 @@ import re
 _REDIRECT = re.compile(r'\bredirect\b((?:\s+:[a-z-]+(?:\s+"[^"]*")?)*)\s+"((?:[^"\\]|\\.)*)"', re.I)
 _NOTIFY_MAILTO = re.compile(r'\bnotify\b[^;]*?"mailto:([^"?]+)', re.I)
 _STRING_LIST_REDIRECT = re.compile(r"\bredirect\b[^;]*\[", re.I)
+_INCLUDE = re.compile(r"\binclude\b([^;]*);", re.I)
 _TEXT_END = re.compile(r"\r?\n\.\r?\n")
 
 
@@ -44,6 +45,11 @@ def _strip_comments(script: str) -> str:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+def includes_script(script: str, name: str) -> bool:
+    """Does the script run the personal script `name` via `include` (RFC 6609)?"""
+    return any(":global" not in args.lower() and f'"{name.lower()}"' in args.lower() for args in _INCLUDE.findall(_strip_comments(script)))
 
 
 def outbound_targets(script: str) -> list[str]:

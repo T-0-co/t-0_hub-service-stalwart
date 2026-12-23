@@ -1,6 +1,6 @@
-# Stalwart 0.16 – JMAP management API reference
+# Stalwart – JMAP management API reference
 
-Reference for building admin tools (MCP server `t-0_hub-service-stalwart`) against Stalwart Mail Server 0.16.
+Reference for building admin tools (MCP server `t-0_hub-service-stalwart`) against Stalwart Mail Server. The numbered sections describe 0.16; the section "Stalwart 1.x" lists what differs.
 
 Researched 2026-10-02. Sources:
 
@@ -13,6 +13,48 @@ Legend:
 - **[docs]**: stated in the docs.
 - **[src]**: confirmed in the v0.16.24 source, the bundled schema, or the CLI source.
 - **unverified**: not confirmed. Where docs and source disagree, both are given and the source behaviour is labelled "per source".
+
+---
+
+## Stalwart 1.x
+
+Compared on 2026-12-23: the bundled schemas of v0.16.27 and v1.3.2 by script (`scripts/check_schema.py`), the v1.3.2 source, and a local 1.3.2 (community build, empty RocksDB store). **[live]** marks what was seen there. The rest of this document is unchanged and was not checked against 1.x line by line.
+
+### Detecting the version
+
+The session does not name a version. 1.x adds `urn:ietf:params:jmap:principals:owner` to the `accountCapabilities` of every account, also for API keys [live]; 0.16 never lists it [src: jmap/api/session.rs, both versions]. `Session.is_v1` uses this.
+
+### Renamed fields
+
+No aliases exist. A create or patch with the old name fails with `invalidPatch` [live]. An unknown name in the `properties` of a `/get` is ignored, so readers miss the value silently [live].
+
+| Object | 0.16 | 1.x |
+|---|---|---|
+| Domain | `isEnabled` | `enable` |
+| EmailAlias, MaskedEmail | `enabled` | `enable` |
+| PasswordCredential | `otpAuth` | `otpUrl` |
+| DmarcReport | `dateRangeBegin` | `dateRangeStart` |
+| DmarcTroubleshoot | `to` | `rcptTo` |
+| SpamClassify | `envFrom`, `envFromParameters`, `envRcptTo` | `mailFrom`, `mailFromParameters`, `rcptTo` |
+| MtaRoute (Relay) | `address` | `host` |
+| MtaRoute (Relay) | `authUsername`, `authSecret` | `auth` (`None`, `Basic` with `username` and `secret`, …) |
+
+### Other differences in management objects
+
+- `ReloadSettings` returns `warnings`, a Set of strings [live].
+- Task: `IndexDocument`, `UnindexDocument` and `IndexTrace` are gone. New status `Stalled` (still retrying after repeated failures) next to `Failed`. `TaskManager` lost `maxAttempts` and `totalDeadline`.
+- Account has a third variant, `Resource` (rooms and equipment). Credentials can be of type `Passkey`.
+- Log can also be filtered by `level`, `event` and `timestamp`.
+- `x:Action` supports only `/set` with `create`, as the tools use it.
+
+### Behaviour of the mail side
+
+- **Owner-only methods** (`Identity`, `EmailSubmission`, `SieveScript`, `VacationResponse`, `Quota`, `Blob`) in an account that is only shared answer `accountNotSupportedByMethod` instead of `forbidden` [live]. Sending from a shared mailbox is therefore still impossible. Members of a group count as owners of the group's account and can send [live].
+- The session leaves submission, Sieve, vacation, quota and `urn:stalwart:jmap` out of the capabilities of shared accounts [live]. In 0.16 they are listed for all accounts.
+- **Uploads into a shared account are refused**, by `Blob/upload` and by the upload URL (HTTP 403). A blob of the login's own account can be used in an `Email/set` in the shared one [live].
+- **Address lookup is closed by default.** `Principal/query` needs `sysAccountQuery` or `Sharing.allowDirectoryQueries = true`, which is off by default [live]. In 0.16 the permission `jmapPrincipalQuery` was enough. Without it no user can share a mailbox by address.
+- **One server script `managed`** holds the vacation response, the webmail rules and the sender lists. The name is reserved in any spelling. Create and update are refused, destroy is not, and it erases all of these [live]. Enabling the vacation response makes `managed` the active script and deactivates the user's own, unless that one contains `include :personal "managed";` [live].
+- `Email/changes` with a malformed state answers the method error `invalidArguments` ("invalid JMAP State …"), not HTTP 400 [live].
 
 ---
 
@@ -113,7 +155,7 @@ Introspection: `GET /api/account` (authenticated) returns `{"permissions": [...]
 | `UTCDateTime` | RFC 3339 UTC | `"2026-01-01T00:00:00Z"` |
 | `Id<X>` | JMAP id string (opaque, short base32-like) | `"b"` |
 | Multi-variant object | `{"@type": "<Variant>", …}`, with the variant's fields at the same level ("Carries the fields of …") | `{"@type": "Custom", "roleIds": {"r1": true}}` |
-| Singleton id | The literal string `"singleton"`; `ids: null` also returns it | |
+| Singleton id | The literal string `"singleton"`. `ids: null` returns it only after the object was saved once; before that the list is empty [src, live on 1.3.2] | |
 | `secret` fields | Returned masked as `"****"`. Sending `"****"` back keeps the stored value [src] | |
 
 Rules for update patches (`x:…/set` `update`) [docs: cli/update][src]:
