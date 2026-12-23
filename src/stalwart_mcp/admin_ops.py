@@ -21,7 +21,7 @@ import secrets
 from typing import Any
 
 from . import compat
-from .errors import InvalidInput, MethodError, NotFound, Refused, SetError
+from .errors import InvalidInput, NotFound, Refused, SetError, StalwartError
 from .jmap import MANAGEMENT, Jmap, ref
 from .render import compact
 
@@ -1070,8 +1070,11 @@ async def query_objects(
         return {"type": name, "count": len(objects), "objects": objects}
     try:
         objects, q = await mquery(j, name, filter=filter, properties=properties, limit=max(1, min(int(limit or 50), 500)), total=True)
-    except MethodError as exc:
-        if exc.type != "unknownMethod":
+    except StalwartError as exc:
+        # @gotcha 0.16 rejects the whole request (HTTP 400, notRequest) when it contains the
+        #         /query of a settings object together with other calls. 1.x answers unknownMethod.
+        whole_request = type(exc) is StalwartError and "error:notRequest" in str(exc.details.get("body", ""))
+        if not whole_request and getattr(exc, "type", None) != "unknownMethod":
             raise
         # @gotcha Settings objects are singletons without /query. Ask for the id "singleton":
         #         `ids: null` returns an empty list as long as the object was never saved.

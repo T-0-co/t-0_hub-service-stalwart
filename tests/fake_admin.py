@@ -128,6 +128,9 @@ class FakeStalwartAdmin(fj.FakeStalwart):
                 raise fj._MethodError("unknownMethod")
             args = self._resolve_refs(ctx, args)
             type_, _, method = name[2:].partition("/")
+            if not self.v1 and method == "query" and type_ in self.schema["singletons"]:
+                # Seen on 0.16.27: with another call in the request, the whole request is refused.
+                raise fj._RequestError(400, fj.ERR_PREFIX + "notRequest", "x:" + type_)
             if method not in ("get", "set", "query") or (method == "query" and type_ in self.schema["singletons"]):
                 raise fj._MethodError("unknownMethod")
             result = getattr(self, f"_m_{method}")(type_, args)
