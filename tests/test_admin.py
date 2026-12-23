@@ -7,6 +7,7 @@ import pytest
 
 from stalwart_mcp import admin_ops as ops
 from stalwart_mcp import jmap as jmap_module
+from stalwart_mcp.compat import wire
 from stalwart_mcp.config import Config
 from stalwart_mcp.credentials import credential_from_headers
 from stalwart_mcp.errors import InvalidInput, NotFound, Refused, SetError
@@ -18,10 +19,11 @@ ADMIN = "admin@example.com"
 TOKEN = "API_admin-token"
 
 
-@pytest.fixture
-def fake(monkeypatch):
+@pytest.fixture(params=[False, True], ids=["0.16", "1.x"])
+def fake(monkeypatch, request):
+    """Every admin test runs against both server generations."""
     monkeypatch.setitem(fj.CAPABILITIES, MANAGEMENT, {})
-    f = FakeStalwartAdmin()
+    f = FakeStalwartAdmin(v1=request.param)
     f.add_account(ADMIN, password="pw", name=ADMIN, tokens=[TOKEN])
     f.domain = f.put("Domain", {"name": "example.com", "dkimManagement": {"@type": "Automatic"}, "dnsManagement": {"@type": "Manual"}})
     f.put("Domain", {"name": "example.org"})
@@ -193,7 +195,7 @@ async def test_reports_summary(j, fake):
                 "orgName": "google.com",
                 "policyDomain": "example.com",
                 "policyDisposition": "quarantine",
-                "dateRangeBegin": "2026-09-30T00:00:00Z",
+                wire(fake.v1, "DmarcReport", "dateRangeStart"): "2026-09-30T00:00:00Z",
                 "dateRangeEnd": "2026-10-01T00:00:00Z",
                 "records": {
                     "0": {"sourceIp": "203.0.113.10", "count": 40, "evaluatedDkim": "pass", "evaluatedSpf": "pass"},
@@ -212,6 +214,7 @@ async def test_reports_summary(j, fake):
     reports = await ops.list_reports(j, "dmarc", domain="example.com")
     rep = reports["reports"][0]
     assert rep["messages"] == 43 and rep["dmarc_fail"] == 3 and rep["failing_sources"][0]["ip"] == "203.0.113.9"
+    assert rep["from"] == "2026-09-30T00:00:00Z" and rep["to"] == "2026-10-01T00:00:00Z"
     assert (await ops.list_reports(j, "dmarc", since="2026-10-02"))["count"] == 0
     with pytest.raises(InvalidInput):
         await ops.list_reports(j, "arf")
@@ -256,14 +259,96 @@ async def test_tasks_actions_diagnose_generic(j, fake):
     dmarc = await ops.diagnose(j, "dmarc", remote_ip="203.0.113.5", ehlo_domain="mx.ext.org", mail_from="news@ext.org")
     assert dmarc["dmarcPass"] is True
     assert fake.actions[-1]["spfMailFromDomain"] == "ext.org"
-    route = await ops.set_object(
-        j, "MtaRoute", create={"r": {"@type": "Relay", "name": "relay", "address": "smtp.relay.example"}}, reload=True
-    )
+    host = "host" if fake.v1 else "address"
+    route = await ops.set_object(j, "MtaRoute", create={"r": {"@type": "Relay", "name": "relay", host: "smtp.relay.example"}}, reload=True)
     assert route["created"]["r"]["id"] and fake.actions[-1] == {"@type": "ReloadSettings"}
     got = await ops.query_objects(j, "MtaRoute", filter={"name": "relay"})
-    assert got["objects"][0]["address"] == "smtp.relay.example"
+    assert got["objects"][0][host] == "smtp.relay.example"
     with pytest.raises(InvalidInput):
         await ops.query_objects(j, "x:../evil")
+
+
+async def test_admin_info_names_the_server_generation(j, fake):
+    assert (await ops.admin_info(j))["stalwart"] == ("1.x" if fake.v1 else "0.16")
+
+
+async def test_disabled_domain_alias_and_two_factor_are_visible(j, fake):
+    """Renamed fields go missing silently when read; the tools must not report the default instead."""
+    fake.put("Domain", {"name": "off.example", wire(fake.v1, "Domain", "enable"): False})
+    fake.put(
+        "Account",
+        {
+            "@type": "User",
+            "name": "max",
+            "domainId": fake.domain,
+            "aliases": {"0": {"name": "m", "domainId": fake.domain, wire(fake.v1, "EmailAlias", "enable"): False}},
+            "credentials": {"0": {"@type": "Password", "secret": "x", wire(fake.v1, "PasswordCredential", "otpUrl"): "****"}},
+        },
+    )
+    domains = {d["name"]: d for d in (await ops.list_domains(j))["domains"]}
+    assert domains["off.example"]["enabled"] is False
+    account = await ops.get_account(j, "max@example.com")
+    assert account["aliases"] == ["m@example.com (disabled)"] and account["credentials"][0]["two_factor"] is True
+
+
+async def test_spam_diagnosis_uses_the_servers_field_names(j, fake):
+    await ops.diagnose(
+        j,
+        "spam",
+        message="Subject: x\n\nx",
+        remote_ip="203.0.113.5",
+        ehlo_domain="mx.ext.org",
+        mail_from="a@ext.org",
+        recipients=["b@example.com"],
+    )
+    sent = fake.actions[-1]
+    assert sent["mailFrom" if fake.v1 else "envFrom"] == "a@ext.org"
+    assert sent["rcptTo" if fake.v1 else "envRcptTo"] == {"b@example.com": True}
+
+
+async def test_failed_only_includes_stalled_tasks(j, fake):
+    for n, status in enumerate(["Pending", "Failed", *(["Stalled"] if fake.v1 else [])]):
+        fake.put(
+            "Task", {"@type": "AcmeRenewal", "domainId": fake.domain, "status": {"@type": status}, "due": f"2026-12-0{n + 1}T00:00:00Z"}
+        )
+    failed = await ops.list_tasks(j, failed_only=True, task_type="AcmeRenewal")
+    assert [t["status"] for t in failed["tasks"]] == (["Failed", "Stalled"] if fake.v1 else ["Failed"])
+
+
+async def test_cut_task_list_is_reported_and_keeps_stalled_tasks(j, fake):
+    """The server gives failed tasks no `due`; they must not push the stalled ones out."""
+    for _ in range(3):
+        fake.put("Task", {"@type": "AcmeRenewal", "domainId": fake.domain, "status": {"@type": "Failed"}})
+    if fake.v1:
+        for day in (2, 1):
+            due = f"2026-12-0{day}T00:00:00Z"
+            fake.put("Task", {"@type": "AcmeRenewal", "domainId": fake.domain, "status": {"@type": "Stalled"}, "due": due})
+    cut = await ops.list_tasks(j, failed_only=True, limit=3)
+    assert cut["count"] == 3 and cut.get("total") == (5 if fake.v1 else None)
+    if fake.v1:
+        assert [t["status"] for t in cut["tasks"]] == ["Stalled", "Stalled", "Failed"]
+        assert cut["tasks"][0]["due"] < cut["tasks"][1]["due"]
+        assert "3 Failed, 2 Stalled" in cut["note"]
+    assert "note" not in await ops.list_tasks(j, failed_only=True)
+    assert (await ops.list_tasks(j, limit=1))["note"].startswith("List cut: 1 of")
+
+
+async def test_settings_objects_and_reload_warnings(j, fake):
+    """Singletons have no /query and must be readable before they were ever saved."""
+    fake.reload_warnings = ["Certificate expires soon"]
+    got = await ops.query_objects(j, "Sharing")
+    assert got["count"] == 1 and got["objects"][0]["id"] == "singleton"
+    changed = await ops.set_object(j, "Sharing", update={"singleton": {"allowDirectoryQueries": True}}, reload=True)
+    assert changed.get("warnings") == (["Certificate expires soon"] if fake.v1 else None)
+    assert (await ops.query_objects(j, "Sharing"))["objects"][0]["allowDirectoryQueries"] is True
+    assert (await ops.run_action(j, "ReloadSettings")).get("warnings") == (["Certificate expires soon"] if fake.v1 else None)
+
+
+async def test_wrong_field_name_gets_a_version_hint(j, fake):
+    wrong = "address" if fake.v1 else "host"
+    with pytest.raises(SetError) as err:
+        await ops.set_object(j, "MtaRoute", create={"r": {"@type": "Relay", "name": "relay", wrong: "smtp.relay.example"}})
+    assert "0.16 and 1.x" in err.value.hint and err.value.details["r"]["properties"] == [wrong]
 
 
 async def test_or_filters_are_rejected_by_server(j, fake):

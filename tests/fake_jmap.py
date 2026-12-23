@@ -79,8 +79,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     PRINCIPALS: {},
 }
 
-# Stalwart 0.16 answers `forbidden` for these in accounts shared with the caller.
-OWNER_ONLY_PREFIXES = ("Identity/", "EmailSubmission/", "SieveScript/", "VacationResponse/", "Quota/")
+# Refused in accounts shared with the caller: `forbidden` in 0.16, `accountNotSupportedByMethod` in 1.x.
+OWNER_ONLY_PREFIXES = ("Identity/", "EmailSubmission/", "SieveScript/", "VacationResponse/", "Quota/", "Blob/")
+# 1.x leaves these out of the accountCapabilities of merely shared accounts and adds PRINCIPALS_OWNER to all accounts.
+OWNER_ONLY_CAPABILITIES = (SUBMISSION, VACATION, SIEVE, QUOTA, "urn:stalwart:jmap")
+PRINCIPALS_OWNER = "urn:ietf:params:jmap:principals:owner"
 
 ERR_PREFIX = "urn:ietf:params:jmap:error:"
 ROLE_MAILBOXES = [("Inbox", "inbox"), ("Drafts", "drafts"), ("Sent", "sent"), ("Trash", "trash"), ("Junk", "junk"), ("Archive", "archive")]
@@ -878,6 +881,9 @@ class FakeStalwart:
         self.calls: list[str] = []
         self.requests: list[Any] = []
         self.auth_failures = 0
+        self.v1 = False  # behave like Stalwart 1.x instead of 0.16
+        self.directory_queries = True  # Sharing.allowDirectoryQueries; False is the default of 1.x
+        self._groups: set[tuple[str, str]] = set()  # (group account, member account)
         self.changes_mode = "request_error"  # or "method_error"
         self.now = lambda: datetime.now(UTC).replace(microsecond=0)
         self._accounts: dict[str, _Account] = {}
@@ -1061,6 +1067,14 @@ class FakeStalwart:
         for account_id in (owner_account, with_account):
             self._acc(account_id)  # KeyError for unknown accounts
         self._shares[(owner_account, with_account)] = read_only
+
+    def add_member(self, group_account: str, member_account: str) -> None:
+        """Group membership: the group's account appears in the session and the member counts as its owner."""
+        self.share(group_account, member_account)
+        self._groups.add((group_account, member_account))
+
+    def _is_owner(self, user: str, account_id: str) -> bool:
+        return user == account_id or (account_id, user) in self._groups
 
     def inject(self, status: int, body: Any = "", times: int = 1, headers: dict | None = None) -> None:
         """The next ``times`` HTTP requests (any path) get this canned response."""
@@ -1247,6 +1261,10 @@ class FakeStalwart:
                 "mayCreateTopLevelMailbox": not read_only,
             }
             caps[SUBMISSION] = CAPABILITIES[SUBMISSION]
+            if self.v1:
+                caps[PRINCIPALS_OWNER] = {"accountIdForPrincipal": user, "principalId": acc_id}
+                if not self._is_owner(user, acc_id):
+                    caps = {cap: value for cap, value in caps.items() if cap not in OWNER_ONLY_CAPABILITIES}
             accounts[acc_id] = {
                 "name": self._accounts[acc_id].name,
                 "isPersonal": acc_id == user,
@@ -1281,6 +1299,8 @@ class FakeStalwart:
             return _problem(404, "about:blank", "Account not found.")
         if access[account_id]:
             return _problem(403, "about:blank", "Account is read-only.")
+        if self.v1 and not self._is_owner(user, account_id):
+            return _problem(403, "about:blank", "Files can only be uploaded to your own account.", title="Forbidden")
         data = await request.body()
         if len(data) > MAX_SIZE_UPLOAD:
             return _problem(400, ERR_PREFIX + "limit", "Upload too large.", limit="maxSizeUpload")
@@ -1335,7 +1355,9 @@ class FakeStalwart:
             _, handler, writes = entry
             args = self._resolve_refs(ctx, args)
             acc = None if name == "Core/echo" else self._account_for(ctx, args, writes)
-            if acc is not None and acc.id != ctx.user and name.startswith(OWNER_ONLY_PREFIXES):
+            if acc is not None and not self._is_owner(ctx.user, acc.id) and name.startswith(OWNER_ONLY_PREFIXES):
+                if self.v1:
+                    raise _MethodError("accountNotSupportedByMethod")
                 raise _MethodError("forbidden", description=f"You are not an owner of account {acc.id}")
             result = handler(ctx, acc, args)
         except _MethodError as err:
@@ -1969,7 +1991,9 @@ class FakeStalwart:
             return ("leaf", ctype, value["value"], opts)
         if "blobId" in spec:
             blob_id = ctx.resolve("Blob", spec["blobId"])
-            blob = acc.blobs.get(blob_id) if isinstance(blob_id, str) else None
+            # A blob of the caller's own account may be used in a shared one.
+            own = self._accounts[ctx.user].blobs
+            blob = (acc.blobs.get(blob_id) or own.get(blob_id)) if isinstance(blob_id, str) else None
             if blob is None:
                 raise _SetError("blobNotFound", notFound=[spec["blobId"]])
             if not spec.get("type") and default_type is None:
@@ -2026,6 +2050,8 @@ class FakeStalwart:
         if match is None or int(match.group(1)) > acc.states["Email"]:
             if self.changes_mode == "method_error":
                 raise _MethodError("cannotCalculateChanges")
+            if self.v1:
+                raise _MethodError("invalidArguments", description="invalid JMAP State at line 1 column 35")
             # QUIRK D: Stalwart fails the WHOLE HTTP request, taking every batched call with it.
             raise _RequestError(400, ERR_PREFIX + "invalidArguments", f"Invalid sinceState {since!r}.")
         max_changes = args.get("maxChanges")
@@ -2105,6 +2131,8 @@ class FakeStalwart:
         return {a.id: {"id": a.id, "name": a.name, "email": a.username, "type": "individual"} for a in self._accounts.values()}
 
     def _principal_query(self, ctx: _Ctx, acc: _Account, args: dict) -> dict:
+        if not self.directory_queries:
+            raise _MethodError("forbidden", description="The administrator has disabled directory queries.")
         flt = args.get("filter") or {}
         unknown = [k for k in flt if k not in ("email", "name", "text", "type")]
         if unknown:
@@ -2122,6 +2150,8 @@ class FakeStalwart:
 
     def _principal_get(self, ctx: _Ctx, acc: _Account, args: dict) -> dict:
         principals = self._principals()
+        if not self.directory_queries:  # someone who merely received a share stays unnamed (1.3.2: principal/get.rs)
+            principals = {pid: p for pid, p in principals.items() if pid in self._access(ctx.user)}
         ids = args.get("ids")
         props = args.get("properties")
         found, missing = [], []
@@ -2292,6 +2322,8 @@ class FakeStalwart:
         def check_name(name: Any, self_id: str | None = None) -> None:
             if not isinstance(name, str) or not name:
                 raise _SetError("invalidProperties", "name is required", properties=["name"])
+            if name.lower() == self._server_script():
+                raise _SetError("forbidden", "This script is managed by the server.")
             for other in acc.scripts.values():
                 if other["id"] != self_id and other["name"] == name:
                     raise _SetError("alreadyExists", f"Script {name!r} already exists", existingId=other["id"])
@@ -2312,6 +2344,8 @@ class FakeStalwart:
             script = acc.scripts.get(sid) if isinstance(sid, str) else None
             if script is None:
                 raise _SetError("notFound")
+            if script["name"].lower() == self._server_script():
+                raise _SetError("forbidden", "This script is managed by the server.")
             bad = [k for k in patch if k not in ("name", "blobId")]
             if bad:
                 raise _SetError("invalidProperties", properties=bad)
@@ -2452,6 +2486,7 @@ class FakeStalwart:
             if bad:
                 raise _SetError("invalidProperties", properties=bad)
             acc.vacation.update(patch)
+            self._write_server_script(acc)
             self._touch(acc, "VacationResponse", "singleton", "updated")
 
         def singleton(*_: Any) -> Any:
@@ -2459,6 +2494,32 @@ class FakeStalwart:
 
         res = self._run_set(ctx, acc, args, "VacationResponse", singleton, update, singleton)
         return self._finish_set(acc, "VacationResponse", res)
+
+    def _server_script(self) -> str:
+        return "managed" if self.v1 else "vacation"
+
+    def _write_server_script(self, acc: _Account) -> None:
+        """The vacation response is a Sieve script: enabling it takes over the one active slot."""
+        name, enabled = self._server_script(), bool(acc.vacation["isEnabled"])
+        script = next((s for s in acc.scripts.values() if s["name"] == name), None)
+        if script is None:
+            if not enabled:
+                return
+            sid = self._next("sc")
+            script = acc.scripts[sid] = {"id": sid, "name": name, "isActive": False, "blobId": None}
+        script["blobId"] = self._put_blob(acc, f"# generated, vacation {'on' if enabled else 'off'}\n".encode(), "application/sieve")
+        active = next((s for s in acc.scripts.values() if s["isActive"]), None)
+        if (
+            self.v1
+            and active
+            and active is not script
+            and re.search(rb'include :personal (:optional )?"managed"', acc.blobs[active["blobId"]][0])
+        ):
+            return
+        if enabled and active:
+            active["isActive"] = False
+        if enabled or active is script:
+            script["isActive"] = enabled
 
     def _quota_get(self, ctx: _Ctx, acc: _Account, args: dict) -> dict:
         quota = {

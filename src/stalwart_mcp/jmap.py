@@ -1,16 +1,20 @@
 """Async JMAP client for Stalwart (RFC 8620/8621 plus Stalwart's management objects).
 
-Operating rules, all learned against a production Stalwart (0.16):
+Operating rules, learned against a production Stalwart 0.16 and checked against 1.3.2:
 
 @warn   Authentication failures are never retried (see errors.AuthRejected). Stalwart
         bans the source IP for every account behind it, and a banned IP looks like a
         broken server: TCP connects, TLS is reset.
 @gotcha HTTP 429 is ambiguous: throttling (harmless, retry once after a pause) or a
         brute-force ban (stop). The body tells them apart; when in doubt, assume a ban.
+@gotcha HTTP 403 is ambiguous too: a refused login, a blocked IP, an exceeded quota or a refused
+        upload. Only the last two leave the credential alone, see `_harmless_403`.
 @gotcha A bad `sinceState` on Email/changes answers HTTP 400 for the WHOLE request, not
         as a method error, and takes down every other call batched with it. Changes
         calls therefore always go alone (`isolated=True`), and both the 400 and the
-        method error `cannotCalculateChanges` mean "full resync needed".
+        method error `cannotCalculateChanges` mean "full resync needed". Stalwart 1.x
+        answers the method error `invalidArguments` ("invalid JMAP State …") instead of
+        the 400; ops.list_changes treats all three alike.
 @gotcha The request beyond `maxConcurrentRequests` is rejected immediately
         (urn:ietf:params:jmap:error:limit), not queued. Hence the semaphore in Throttle
         and a short backoff on that error.
@@ -33,6 +37,7 @@ from .errors import (
     AuthRejected,
     IpBlocked,
     MethodError,
+    QuotaExceeded,
     RateLimited,
     ResyncRequired,
     StalwartError,
@@ -48,6 +53,7 @@ SIEVE = "urn:ietf:params:jmap:sieve"
 QUOTA = "urn:ietf:params:jmap:quota"
 BLOB = "urn:ietf:params:jmap:blob"
 PRINCIPALS = "urn:ietf:params:jmap:principals"
+PRINCIPALS_OWNER = "urn:ietf:params:jmap:principals:owner"
 MANAGEMENT = "urn:stalwart:jmap"
 
 SESSION_TTL = 300.0
@@ -67,6 +73,38 @@ def _looks_like_ban(body: str) -> bool:
     if any(word in b for word in ("blocked", "banned", "too many auth", "brute")):
         return True
     return not any(word in b for word in ("ratelimit", "rate limit", "error:limit", "too many requests"))
+
+
+_QUOTA_TITLES = {"quota exceeded", "tenant quota exceeded"}
+_UPLOAD_REFUSED = "files can only be uploaded to your own account"
+
+
+def _harmless_403(resp: httpx.Response) -> StalwartError | None:
+    """The error to raise for a 403 that says nothing about the login, None for a rejected login.
+
+    @warn The title "Forbidden" proves nothing. Stalwart (0.16.27 and 1.3.2) sends it for a
+          credential used from an IP it is not allowed for, which counts towards the ban
+          ("You do not have enough permissions …"), and for a blocked IP (detail "Forbidden").
+          Hence a list of known harmless answers; everything else counts as a rejected login,
+          because extra attempts extend a ban.
+    @gotcha Missing JMAP permissions never get here: they are method errors in an HTTP 200.
+    """
+    try:
+        problem = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(problem, dict):
+        return None
+    title, detail = str(problem.get("title") or ""), str(problem.get("detail") or "")
+    if title.lower() in _QUOTA_TITLES:
+        return QuotaExceeded(
+            f"Stalwart refused the request: {title}.",
+            hint="The credential is fine. Free some space (empty Trash and Junk) or have an administrator raise the quota.",
+            details={"detail": detail[:400]},
+        )
+    if title.lower() == "forbidden" and detail.lower().startswith(_UPLOAD_REFUSED):
+        return StalwartError("Stalwart refused the upload (HTTP 403).", hint="The credential is fine.", details={"detail": detail[:400]})
+    return None
 
 
 @dataclass
@@ -102,6 +140,31 @@ class Session:
 
     def account_has(self, account_id: str, capability: str) -> bool:
         return capability in self.accounts.get(account_id, {}).get("accountCapabilities", {})
+
+    @property
+    def is_v1(self) -> bool:
+        """Is this Stalwart 1.x? (No request needed; the session does not name a version.)
+
+        @gotcha 1.x puts `principals:owner` into the capabilities of every account
+                (jmap/src/api/session.rs, `jmap_account`); 0.16 filters it out of all of
+                them. The session is cached for SESSION_TTL, so for up to five minutes
+                after a server upgrade this still gives the old answer.
+        """
+        return any(PRINCIPALS_OWNER in acc.get("accountCapabilities", {}) for acc in self.accounts.values())
+
+    def is_owner(self, account_id: str) -> bool:
+        """May this login use the owner-only parts (sending, identities, Sieve, vacation, quota)?
+
+        @gotcha `isPersonal` is false for shared mailboxes AND for the mailboxes of groups the
+                login is a member of. Members count as owners and may send. Only 1.x lets a
+                client tell the two apart: it leaves submission, Sieve, vacation and quota out
+                of the accountCapabilities of accounts that are merely shared. 0.16 lists them
+                everywhere, so there every non-personal account is treated as shared.
+        """
+        account = self.accounts.get(account_id, {})
+        if account.get("isPersonal", True):
+            return True
+        return self.is_v1 and self.account_has(account_id, SUBMISSION)
 
     def download_url(self, account_id: str, blob_id: str, name: str, mime: str) -> str:
         return (
@@ -215,6 +278,8 @@ class Jmap:
             if status < 400:
                 return resp
             body = resp.text[:2000]
+            if status == 403 and (refused := _harmless_403(resp)):
+                raise refused
             if status in (401, 403):
                 self.rt.quarantine.mark(self.cred)
                 self.rt.sessions.pop(self.cred.fingerprint, None)

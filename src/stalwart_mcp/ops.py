@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import attachments as att
-from . import compose, render, sieve_guard
+from . import compat, compose, render, sieve_guard
 from . import unsubscribe as unsub
 from .errors import InvalidInput, MethodError, NotFound, Refused, ResyncRequired, SetError, Unsupported
 from .jmap import BLOB, MAIL, PRINCIPALS, QUOTA, SIEVE, SUBMISSION, VACATION, Jmap, ref
@@ -94,16 +94,17 @@ OWN_LOGIN_HINT = (
 
 
 def _is_shared(s: Any, acc: str) -> bool:
-    return not s.accounts.get(acc, {}).get("isPersonal", True)
+    return not s.is_owner(acc)
 
 
 def _owner_only(s: Any, acc: str, what: str) -> None:
     """Refuse owner-only actions (sending, identities, Sieve, vacation, quota) in a shared account.
 
-    @gotcha Stalwart 0.16 answers `forbidden` ("You are not an owner of account …") for
-            Identity/*, EmailSubmission/*, SieveScript/*, VacationResponse/* and Quota/* in
-            accounts that were shared with the login, even with every mailbox right incl.
-            maySubmit. Mail itself (query, get, set, changes, mailboxes) works per the ACL.
+    @gotcha Stalwart refuses Identity/*, EmailSubmission/*, SieveScript/*, VacationResponse/*,
+            Quota/* and Blob/* in accounts that were shared with the login, even with every
+            mailbox right incl. maySubmit: 0.16 with `forbidden` ("You are not an owner of
+            account …"), 1.x with `accountNotSupportedByMethod`. Mail itself (query, get, set,
+            changes, mailboxes) works per the ACL. Checked on 1.3.2: still no sending.
     """
     if _is_shared(s, acc):
         name = s.accounts.get(acc, {}).get("name") or acc
@@ -159,9 +160,10 @@ async def account_info(j: Jmap, *, account: str | None = None) -> dict[str, Any]
                 {
                     "id": aid,
                     "name": a.get("name"),
-                    "shared": (not a.get("isPersonal", True)) or None,
+                    "shared": _is_shared(s, aid) or None,
+                    "group": (not a.get("isPersonal", True) and not _is_shared(s, aid)) or None,
                     "readOnly": a.get("isReadOnly") or None,
-                    "can_send": False if not a.get("isPersonal", True) else None,
+                    "can_send": False if _is_shared(s, aid) else None,
                 }
             )
             for aid, a in s.accounts.items()
@@ -208,6 +210,7 @@ async def account_info(j: Jmap, *, account: str | None = None) -> dict[str, Any]
         if not res.error("sieve") and s.has(SIEVE):
             out["filters"] = [{"name": f.get("name"), "active": bool(f.get("isActive"))} for f in res.get("sieve").get("list", [])]
     out["server"] = {
+        "stalwart": "1.x" if s.is_v1 else "0.16",
         "capabilities": sorted(c.rsplit(":", 1)[-1] for c in s.capabilities),
         "limits": {
             k: s.core_limit(k, 0)
@@ -659,7 +662,8 @@ async def list_changes(
     except ResyncRequired:
         changes = None
     except MethodError as exc:
-        if exc.type != "cannotCalculateChanges":
+        bad_state = exc.type == "invalidArguments" and "jmap state" in (exc.description or "").lower()  # 1.x, see jmap.py
+        if exc.type != "cannotCalculateChanges" and not bad_state:
             raise
         changes = None
     if changes is None:
@@ -764,8 +768,14 @@ async def _changes_all_accounts(j: Jmap, *, since_state: str | None, limit: int,
 
 
 async def _upload_attachments(j: Jmap, acc: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Normalise attachment inputs to {blobId, type, name}; uploads text/base64 items."""
+    """Normalise attachment inputs to {blobId, type, name}; uploads text/base64 items.
+
+    @gotcha Uploading into a shared account is refused (owner only). Blobs of the login's own
+            account may be referenced by Email/set in the shared one, so they are uploaded there.
+    """
     s = await j.session()
+    if _is_shared(s, acc):
+        acc = s.primary(MAIL) or acc
     ready: list[dict[str, Any]] = []
     uploads: list[tuple[str, bytes, str, str]] = []
     for n, item in enumerate(items):
@@ -1231,6 +1241,21 @@ async def delete_mailbox(j: Jmap, mailbox: str, *, remove_emails: bool = False, 
 
 # ---------------------------------------------------------------------- filters (Sieve)
 
+SERVER_SCRIPT_NOTE = (
+    "Written by the server: vacation response, webmail rules and sender lists (1.x) live in it. Change the vacation "
+    "response with set_vacation and the rules in the webmail; save_filter and delete_filter refuse this script."
+)
+
+
+def _refuse_server_script(s: Any, name: str) -> None:
+    """Protect the script Stalwart generates itself.
+
+    @warn Stalwart refuses to create or update it, but on 1.x it does let a client destroy it, and
+          with it the vacation response, the webmail rules and the blocked/allowed senders.
+    """
+    if compat.is_server_script(s.is_v1, name):
+        raise Refused(f"'{name}' is the server's own script.", hint=SERVER_SCRIPT_NOTE)
+
 
 async def _sieve_account(j: Jmap, account: str | None) -> str:
     s = await j.session()
@@ -1242,10 +1267,13 @@ async def _sieve_account(j: Jmap, account: str | None) -> str:
 
 async def list_filters(j: Jmap, *, account: str | None = None, include_content: bool = True, max_chars: int = 20000) -> dict[str, Any]:
     acc = await _sieve_account(j, account)
+    s = await j.session()
     res = await j.one("SieveScript/get", {"accountId": acc, "ids": None}, [SIEVE])
     out = []
     for script in res.get("list", []):
         item: dict[str, Any] = {"id": script["id"], "name": script.get("name"), "active": bool(script.get("isActive"))}
+        if compat.is_server_script(s.is_v1, script.get("name")):
+            item["managed_by_server"] = SERVER_SCRIPT_NOTE
         if include_content and script.get("blobId"):
             data = await j.download(acc, script["blobId"], name=f"{script.get('name') or 'script'}.sieve", mime="application/sieve")
             item["content"], cut = render.truncate(att.decode_text(data, "utf-8"), max_chars)
@@ -1282,6 +1310,8 @@ async def save_filter(
     if name.endswith(".previous"):
         raise InvalidInput("Names ending in '.previous' are reserved for backups.")
     acc = await _sieve_account(j, account)
+    s = await j.session()
+    _refuse_server_script(s, name)
     external = sieve_guard.external_targets(script, await _own_domains(j, acc))
     if external and not allow_external_redirect:
         raise Refused(
@@ -1290,7 +1320,6 @@ async def save_filter(
             "allow_external_redirect=true.",
             details={"targets": external},
         )
-    s = await j.session()
     if s.has(BLOB):
         up = await j.one(
             "Blob/upload",
@@ -1317,6 +1346,30 @@ async def save_filter(
     by_name = {sc.get("name"): sc for sc in scripts}
     existing = by_name.get(name)
     active_other = [sc.get("name") for sc in scripts if sc.get("isActive") and sc.get("name") != name]
+    server_script = compat.server_script(s.is_v1)
+    # @gotcha 1.x: a script that includes "managed" runs it, so the vacation response and the
+    #         webmail rules stay in force although the server's script is no longer the active one.
+    keeps_server_script = s.is_v1 and sieve_guard.includes_script(script, server_script)
+    missing = server_script not in {(sc.get("name") or "").lower() for sc in scripts}
+    if missing and s.is_v1 and sieve_guard.requires_script(script, server_script):
+        raise InvalidInput(
+            f"The script includes '{server_script}', but this account has no such script yet.",
+            hint="It exists once the user has a vacation response or webmail rules. To prepare the filter now, write "
+            f'`include :personal :optional "{server_script}";`: a missing script is then skipped.',
+        )
+    if keeps_server_script:
+        active_other = [n for n in active_other if not compat.is_server_script(s.is_v1, n)]
+    if activate and any(compat.is_server_script(s.is_v1, n) for n in active_other) and not deactivate_other:
+        raise Refused(
+            f"The server's own script '{server_script}' is active; activating '{name}' would switch the vacation response"
+            + (" and the webmail rules off." if s.is_v1 else " off."),
+            hint=(
+                f'Keep them: put `include :personal "{server_script}";` into the script (with "include" in its require line). '
+                if s.is_v1
+                else ""
+            )
+            + "Or save with activate=false, or, if the user agrees to switch them off, call again with deactivate_other=true.",
+        )
     if activate and active_other and not deactivate_other:
         raise Refused(
             f"Another script is active ({', '.join(active_other)}); only one can be active.",
@@ -1350,6 +1403,7 @@ async def save_filter(
             "active": activate,
             "backup_of_previous_version": backup_name if existing else None,
             "deactivated": active_other if activate else None,
+            "includes_server_script": keeps_server_script or None,
             "forwards_to": external or None,
         }
     )
@@ -1357,6 +1411,7 @@ async def save_filter(
 
 async def delete_filter(j: Jmap, name: str, *, account: str | None = None) -> dict[str, Any]:
     acc = await _sieve_account(j, account)
+    _refuse_server_script(await j.session(), name)
     scripts = (await j.one("SieveScript/get", {"accountId": acc, "ids": None}, [SIEVE])).get("list", [])
     target = next((sc for sc in scripts if sc.get("name") == name), None)
     if not target:
@@ -1404,16 +1459,36 @@ async def set_vacation(
         patch["fromDate"] = utc_date(from_date)
     if to_date is not None:
         patch["toDate"] = utc_date(to_date)
-    res = await j.call(
-        [
-            ("VacationResponse/set", {"accountId": acc, "update": {"singleton": patch}}, "s"),
-            ("VacationResponse/get", {"accountId": acc, "ids": ["singleton"]}, "g"),
-        ],
-        [VACATION],
-    )
+    calls: list = [
+        ("VacationResponse/set", {"accountId": acc, "update": {"singleton": patch}}, "s"),
+        ("VacationResponse/get", {"accountId": acc, "ids": ["singleton"]}, "g"),
+    ]
+    using = [VACATION]
+    if s.has(SIEVE):
+        # @gotcha The vacation response is a Sieve script to Stalwart and only one script can be
+        #         active: switching it on deactivates the user's own filter without a word (1.x
+        #         not if that filter includes "managed"). Compare before and after, and say so.
+        scripts = {"accountId": acc, "ids": None, "properties": ["name", "isActive"]}
+        calls = [("SieveScript/get", scripts, "before"), *calls, ("SieveScript/get", scripts, "after")]
+        using.append(SIEVE)
+    res = await j.call(calls, using)
     if errors := _set_errors(res.get("s", "VacationResponse/set"), "notUpdated"):
         raise SetError("Updating the vacation response failed.", details=errors)
     v = (res.get("g", "VacationResponse/get").get("list") or [{}])[0]
+
+    def active(call_id: str) -> set[str]:
+        if not s.has(SIEVE) or res.error(call_id):
+            return set()
+        return {sc.get("name") or "?" for sc in res.get(call_id, "SieveScript/get").get("list", []) if sc.get("isActive")}
+
+    lost = sorted(n for n in active("before") - active("after") if not compat.is_server_script(s.is_v1, n))
+    warning = None
+    if lost:
+        warning = f"This switched the user's own filter off ({', '.join(lost)}): only one Sieve script can be active. " + (
+            'To have both, put `include :personal "managed";` into that filter and activate it again with save_filter.'
+            if s.is_v1
+            else "Reactivate it with save_filter once the vacation response is no longer needed."
+        )
     return render.compact(
         {
             "enabled": bool(v.get("isEnabled")),
@@ -1422,6 +1497,8 @@ async def set_vacation(
             "subject": v.get("subject"),
             "text": v.get("textBody"),
             "html": bool(v.get("htmlBody")) or None,
+            "deactivated_filters": lost,
+            "warning": warning,
         }
     ) | {"enabled": bool(v.get("isEnabled"))}
 
@@ -1523,6 +1600,9 @@ async def share_mailbox(
           which the model may only set after the user approved user, level and mailboxes.
     @gotcha Shares are per folder. "All folders" means the folders that exist now; folders
             created later are not shared until this is run again.
+    @gotcha With Sharing.allowDirectoryQueries off (default of 1.x) the server neither looks up an
+            address nor names the person behind a share. Revoking must still work, so `revoke`
+            takes whoever is in the current shares, by id or by resolved name, without a lookup.
     """
     if action not in ("list", "grant", "revoke"):
         raise InvalidInput("action must be list, grant or revoke.")
@@ -1537,13 +1617,24 @@ async def share_mailbox(
     current = {mb["id"]: mb.get("shareWith") or {} for mb in res.get("list", [])}
     principal_ids = sorted({pid for share in current.values() for pid in share})
 
-    grantee: dict[str, Any] | None = None
-    if action != "list":
-        if not with_user or "@" not in with_user:
-            raise InvalidInput("with_user must be the email address of a user on this server.")
+    names: dict[str, str] = {}
+    if principal_ids:
+        got = await j.one("Principal/get", {"accountId": acc, "ids": principal_ids, "properties": ["id", "name", "email"]}, [PRINCIPALS])
+        names = {p["id"]: p.get("email") or p.get("name") or p["id"] for p in got.get("list", [])}
+
+    wanted = (with_user or "").strip()
+    grantee: str | None = None
+    if action == "revoke" and wanted:
+        grantee = next((p for p in principal_ids if p == wanted or names.get(p, "").lower() == wanted.lower()), None)
+    if action != "list" and grantee is None:
+        if "@" not in wanted:
+            raise InvalidInput(
+                "with_user must be the email address of a user on this server"
+                + (", or an id that action=list shows." if action == "revoke" else ".")
+            )
         found = await j.call(
             [
-                ("Principal/query", {"accountId": acc, "filter": {"email": with_user.strip()}}, "q"),
+                ("Principal/query", {"accountId": acc, "filter": {"email": wanted}}, "q"),
                 (
                     "Principal/get",
                     {"accountId": acc, "#ids": ref("q", "Principal/query", "/ids"), "properties": ["id", "name", "email", "type"]},
@@ -1552,18 +1643,29 @@ async def share_mailbox(
             ],
             [PRINCIPALS],
         )
+        if err := found.error("q"):
+            if err.get("type") == "forbidden":
+                # @gotcha 0.16 let everyone with jmapPrincipalQuery look up addresses. 1.x wants
+                #         sysAccountQuery (administrators) unless Sharing.allowDirectoryQueries is
+                #         on, and it is off by default. Without it nobody can share a mailbox by address.
+                raise Refused(
+                    "This server does not let users look up other users, so the address cannot be resolved; nothing was changed.",
+                    hint=(
+                        "Pass the id that action=list shows for the share instead of the address. Otherwise: " if action == "revoke" else ""
+                    )
+                    + "An administrator has to allow directory queries once: Sharing.allowDirectoryQueries = true, then "
+                    "ReloadSettings (admin tool set_object: type 'Sharing', update {'singleton': {'allowDirectoryQueries': true}}, "
+                    "reload=true).",
+                )
+            raise MethodError("Principal/query", err.get("type", "error"), err.get("description"))
         people = found.get("g", "Principal/get").get("list", [])
         if len(people) != 1:
             raise NotFound(f"No user with the address '{with_user}' on this server.")
-        grantee = people[0]
-        if grantee["id"] == acc:
+        person = people[0]
+        grantee = person["id"]
+        if grantee == acc:
             raise InvalidInput("This is the account itself.")
-        principal_ids = sorted(set(principal_ids) | {grantee["id"]})
-
-    names: dict[str, str] = {}
-    if principal_ids:
-        got = await j.one("Principal/get", {"accountId": acc, "ids": principal_ids, "properties": ["id", "name", "email"]}, [PRINCIPALS])
-        names = {p["id"]: p.get("email") or p.get("name") or p["id"] for p in got.get("list", [])}
+        names[grantee] = person.get("email") or person.get("name") or grantee
 
     def overview() -> dict[str, dict[str, str]]:
         by_user: dict[str, dict[str, str]] = {}
@@ -1572,13 +1674,24 @@ async def share_mailbox(
                 by_user.setdefault(names.get(pid, pid), {})[idx.path(mid)] = _level_of(rights)
         return by_user
 
+    def unresolved() -> str | None:
+        ids = sorted({pid for share in current.values() for pid in share} - names.keys())
+        if not ids:
+            return None
+        return (
+            f"The server gives no name for: {', '.join(ids)}. These are user ids, not addresses. Either users may not look up "
+            "others here (Sharing.allowDirectoryQueries is off, the default of Stalwart 1.x) or the user no longer exists. "
+            "action=revoke accepts the id as with_user."
+        )
+
     if action == "list":
-        return {"account": _account_name(s, acc), "shared_with": overview() or None}
+        out = {"account": _account_name(s, acc), "shared_with": overview() or None}
+        return out | ({"names_unresolved": note} if (note := unresolved()) else {})
 
     assert grantee is not None
-    pid = grantee["id"]
+    pid = grantee
     targets = [idx.resolve(mailbox)["id"]] if mailbox else list(current)
-    who = names.get(pid, with_user)
+    who = names.get(pid, pid)
     if action == "grant":
         if not confirm:
             raise Refused(
@@ -1600,12 +1713,13 @@ async def share_mailbox(
         else:
             current.get(mid, {}).pop(pid, None)
     drop_mailbox_cache(j)
-    out: dict[str, Any] = {
+    out = {
         "account": _account_name(s, acc),
         "user": who,
         "granted" if action == "grant" else "revoked": len(ok_ids),
         "level": level if action == "grant" else None,
         "shared_with": overview() or None,
+        "names_unresolved": unresolved(),
     }
     if failed:
         out["failed"] = {idx.path(m): e for m, e in failed.items()}

@@ -1,0 +1,1415 @@
+{
+ "0.16": {
+  "enums": {
+   "BlockReason": [
+    "authFailure",
+    "loitering",
+    "manual",
+    "other",
+    "portScanning",
+    "rcptToFailure"
+   ],
+   "DmarcResult": [
+    "fail",
+    "pass",
+    "unspecified"
+   ],
+   "Permission": [
+    "authenticate",
+    "sysAccountCreate",
+    "sysAccountQuery"
+   ],
+   "StorageQuota": [
+    "maxAddressBooks",
+    "maxApiKeys",
+    "maxAppPasswords",
+    "maxCalendarEventNotifications",
+    "maxCalendarEvents",
+    "maxCalendars",
+    "maxContactCards",
+    "maxDiskQuota",
+    "maxEmailIdentities",
+    "maxEmailSubmissions",
+    "maxEmails",
+    "maxFiles",
+    "maxFolders",
+    "maxMailboxes",
+    "maxMaskedAddresses",
+    "maxParticipantIdentities",
+    "maxPublicKeys",
+    "maxPushSubscriptions",
+    "maxSieveScripts"
+   ],
+   "TaskAccountMaintenanceType": [
+    "purge",
+    "recalculateImapUid",
+    "recalculateQuota",
+    "reindex"
+   ],
+   "TaskSpamFilterMaintenanceType": [
+    "abort",
+    "reset",
+    "retrain",
+    "train",
+    "updateRules"
+   ]
+  },
+  "fields": {
+   "AllowedIp": [
+    "address",
+    "createdAt",
+    "expiresAt",
+    "reason"
+   ],
+   "BlockedIp": [
+    "address",
+    "createdAt",
+    "expiresAt",
+    "reason"
+   ],
+   "DeliveryError": [
+    "errorCommand",
+    "errorMessage",
+    "errorType",
+    "responseCode",
+    "responseEnhanced",
+    "responseHostname",
+    "responseMessage"
+   ],
+   "Dkim1Signature": [
+    "auid",
+    "canonicalization",
+    "createdAt",
+    "domainId",
+    "expire",
+    "headers",
+    "memberTenantId",
+    "nextTransitionAt",
+    "privateKey",
+    "publicKey",
+    "report",
+    "selector",
+    "stage",
+    "thirdParty",
+    "thirdPartyHash"
+   ],
+   "Dkim2Signature": [
+    "createdAt",
+    "domainId",
+    "flags",
+    "memberTenantId",
+    "nextTransitionAt",
+    "privateKey",
+    "publicKey",
+    "selector",
+    "stage"
+   ],
+   "DmarcExternalReport": [
+    "expiresAt",
+    "from",
+    "memberTenantId",
+    "receivedAt",
+    "report",
+    "subject",
+    "to"
+   ],
+   "DmarcReport": [
+    "dateRangeBegin",
+    "dateRangeEnd",
+    "email",
+    "errors",
+    "extensions",
+    "extraContactInfo",
+    "generator",
+    "orgName",
+    "policyAdkim",
+    "policyAspf",
+    "policyDiscoveryMethod",
+    "policyDisposition",
+    "policyDomain",
+    "policyFailureReportingOptions",
+    "policyNp",
+    "policySubdomainDisposition",
+    "policyTestingMode",
+    "policyVersion",
+    "records",
+    "reportId",
+    "version"
+   ],
+   "DmarcReportRecord": [
+    "count",
+    "dkimResults",
+    "envelopeFrom",
+    "envelopeTo",
+    "evaluatedDisposition",
+    "evaluatedDkim",
+    "evaluatedSpf",
+    "extensions",
+    "headerFrom",
+    "policyOverrideReasons",
+    "sourceIp",
+    "spfResults"
+   ],
+   "DmarcTroubleshoot": [
+    "arcResult",
+    "dkim2Pass",
+    "dkim2Result",
+    "dkimPass",
+    "dkimResults",
+    "dmarcPass",
+    "dmarcPolicy",
+    "dmarcResult",
+    "ehloDomain",
+    "elapsed",
+    "ipRevPtr",
+    "ipRevResult",
+    "mailFrom",
+    "message",
+    "remoteIp",
+    "spfEhloDomain",
+    "spfEhloResult",
+    "spfMailFromDomain",
+    "spfMailFromResult",
+    "to"
+   ],
+   "Domain": [
+    "aliases",
+    "allowRelaying",
+    "allowScimProvisioning",
+    "catchAllAddress",
+    "certificateManagement",
+    "createdAt",
+    "description",
+    "directoryId",
+    "dkimManagement",
+    "dnsManagement",
+    "dnsZoneFile",
+    "isEnabled",
+    "logo",
+    "memberTenantId",
+    "name",
+    "reportAddressUri",
+    "subAddressing"
+   ],
+   "EmailAlias": [
+    "description",
+    "domainId",
+    "enabled",
+    "name"
+   ],
+   "GroupAccount": [
+    "aliases",
+    "createdAt",
+    "description",
+    "domainId",
+    "emailAddress",
+    "externalId",
+    "locale",
+    "memberTenantId",
+    "name",
+    "permissions",
+    "quotas",
+    "roles",
+    "timeZone",
+    "usedDiskQuota"
+   ],
+   "Log": [
+    "details",
+    "event",
+    "level",
+    "timestamp"
+   ],
+   "MailingList": [
+    "aliases",
+    "description",
+    "domainId",
+    "emailAddress",
+    "memberTenantId",
+    "name",
+    "recipients"
+   ],
+   "MtaRouteCommon": [
+    "description",
+    "name"
+   ],
+   "MtaRouteRelay": [
+    "address",
+    "allowInvalidCerts",
+    "authSecret",
+    "authUsername",
+    "description",
+    "implicitTls",
+    "name",
+    "port",
+    "protocol"
+   ],
+   "PasswordCredential": [
+    "allowedIps",
+    "credentialId",
+    "expiresAt",
+    "otpAuth",
+    "secret"
+   ],
+   "PermissionsList": [
+    "disabledPermissions",
+    "enabledPermissions"
+   ],
+   "QueuedMessage": [
+    "blobId",
+    "createdAt",
+    "envId",
+    "flags",
+    "nextNotify",
+    "nextRetry",
+    "priority",
+    "receivedFromIp",
+    "receivedViaPort",
+    "recipients",
+    "returnPath",
+    "size"
+   ],
+   "QueuedRecipient": [
+    "expires",
+    "flags",
+    "notifyCount",
+    "notifyDue",
+    "orcpt",
+    "queueName",
+    "retryCount",
+    "retryDue",
+    "status"
+   ],
+   "SecondaryCredential": [
+    "allowedIps",
+    "createdAt",
+    "credentialId",
+    "description",
+    "expiresAt",
+    "permissions",
+    "secret"
+   ],
+   "ServerResponse": [
+    "responseCode",
+    "responseEnhanced",
+    "responseHostname",
+    "responseMessage"
+   ],
+   "Sharing": [
+    "allowDirectoryQueries",
+    "maxShares"
+   ],
+   "SpamClassify": [
+    "authenticatedAs",
+    "ehloDomain",
+    "envFrom",
+    "envFromParameters",
+    "envRcptTo",
+    "isTls",
+    "message",
+    "remoteIp",
+    "result",
+    "score",
+    "tags"
+   ],
+   "TaskAccountMaintenance": [
+    "accountId",
+    "due",
+    "maintenanceType",
+    "status"
+   ],
+   "TaskDnsManagement": [
+    "domainId",
+    "due",
+    "onSuccessRenewCertificate",
+    "status",
+    "updateRecords"
+   ],
+   "TaskDomainManagement": [
+    "domainId",
+    "due",
+    "status"
+   ],
+   "TaskSpamFilterMaintenance": [
+    "due",
+    "maintenanceType",
+    "status"
+   ],
+   "TaskStatusFailed": [
+    "createdAt",
+    "failedAt",
+    "failedAttemptNumber",
+    "failureReason"
+   ],
+   "TaskStatusRetry": [
+    "attemptNumber",
+    "createdAt",
+    "due",
+    "failureReason"
+   ],
+   "TlsExternalReport": [
+    "expiresAt",
+    "from",
+    "memberTenantId",
+    "receivedAt",
+    "report",
+    "subject",
+    "to"
+   ],
+   "TlsFailureDetails": [
+    "additionalInformation",
+    "failedSessionCount",
+    "failureReasonCode",
+    "receivingIp",
+    "receivingMxHelo",
+    "receivingMxHostname",
+    "resultType",
+    "sendingMtaIp"
+   ],
+   "TlsReport": [
+    "contactInfo",
+    "dateRangeEnd",
+    "dateRangeStart",
+    "organizationName",
+    "policies",
+    "reportId"
+   ],
+   "TlsReportPolicy": [
+    "failureDetails",
+    "mxHosts",
+    "policyDomain",
+    "policyStrings",
+    "policyType",
+    "totalFailedSessions",
+    "totalSuccessfulSessions"
+   ],
+   "UserAccount": [
+    "aliases",
+    "createdAt",
+    "credentials",
+    "description",
+    "domainId",
+    "emailAddress",
+    "encryptionAtRest",
+    "externalId",
+    "locale",
+    "memberGroupIds",
+    "memberTenantId",
+    "name",
+    "permissions",
+    "quotas",
+    "roles",
+    "timeZone",
+    "usedDiskQuota"
+   ]
+  },
+  "filters": {
+   "Account/Group": [
+    "domainId",
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "Account/User": [
+    "domainId",
+    "memberGroupIds",
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "AllowedIp": [
+    "address"
+   ],
+   "BlockedIp": [
+    "address"
+   ],
+   "Domain": [
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "Log": [
+    "text"
+   ],
+   "MailingList": [
+    "memberTenantId",
+    "text"
+   ],
+   "QueuedMessage": [
+    "due",
+    "queueName",
+    "returnPath",
+    "text",
+    "to"
+   ],
+   "Task": [
+    "@type",
+    "due",
+    "status"
+   ]
+  },
+  "singletons": [
+   "AccountPassword",
+   "AccountSettings",
+   "AddressBook",
+   "Asn",
+   "Authentication",
+   "BlobStore",
+   "Bootstrap",
+   "Cache",
+   "Calendar",
+   "CalendarAlarm",
+   "CalendarScheduling",
+   "Coordinator",
+   "DataRetention",
+   "DataStore",
+   "DkimReportSettings",
+   "DmarcReportSettings",
+   "DnsResolver",
+   "DsnReportSettings",
+   "Email",
+   "Enterprise",
+   "FileStorage",
+   "Http",
+   "HttpForm",
+   "Imap",
+   "InMemoryStore",
+   "Jmap",
+   "Metrics",
+   "MetricsStore",
+   "MtaExtensions",
+   "MtaInboundSession",
+   "MtaOutboundStrategy",
+   "MtaStageAuth",
+   "MtaStageConnect",
+   "MtaStageData",
+   "MtaStageEhlo",
+   "MtaStageMail",
+   "MtaStageRcpt",
+   "MtaSts",
+   "OidcProvider",
+   "ReportSettings",
+   "Search",
+   "SearchStore",
+   "Security",
+   "SenderAuth",
+   "Sharing",
+   "SieveSystemInterpreter",
+   "SieveUserInterpreter",
+   "SpamClassifier",
+   "SpamDnsblSettings",
+   "SpamLlm",
+   "SpamPyzor",
+   "SpamSettings",
+   "SpfReportSettings",
+   "SystemSettings",
+   "TaskManager",
+   "TlsReportSettings",
+   "TracingStore",
+   "WebDav",
+   "cationResponse"
+  ],
+  "variants": {
+   "Account": {
+    "Group": "GroupAccount",
+    "User": "UserAccount"
+   },
+   "Action": {
+    "ClassifySpam": "SpamClassify",
+    "InvalidateCaches": null,
+    "InvalidateNegativeCaches": null,
+    "PauseMtaQueue": null,
+    "ReloadBlockedIps": null,
+    "ReloadLookupStores": null,
+    "ReloadSettings": null,
+    "ReloadTlsCertificates": null,
+    "ResumeMtaQueue": null,
+    "TroubleshootDmarc": "DmarcTroubleshoot",
+    "UpdateApps": null
+   },
+   "AllowedIp": {
+    "": "AllowedIp"
+   },
+   "BlockedIp": {
+    "": "BlockedIp"
+   },
+   "Credential": {
+    "ApiKey": "SecondaryCredential",
+    "AppPassword": "SecondaryCredential",
+    "Password": "PasswordCredential"
+   },
+   "DeliveryError": {
+    "": "DeliveryError"
+   },
+   "Dkim1Signature": {
+    "": "Dkim1Signature"
+   },
+   "Dkim2Signature": {
+    "": "Dkim2Signature"
+   },
+   "DkimManagement": {
+    "Automatic": "DkimManagementProperties",
+    "Manual": null
+   },
+   "DkimSignature": {
+    "Dkim1Ed25519Sha256": "Dkim1Signature",
+    "Dkim1RsaSha256": "Dkim1Signature",
+    "Dkim2Ed25519Sha256": "Dkim2Signature",
+    "Dkim2RsaSha256": "Dkim2Signature"
+   },
+   "DmarcExternalReport": {
+    "": "DmarcExternalReport"
+   },
+   "DmarcReport": {
+    "": "DmarcReport"
+   },
+   "DmarcReportRecord": {
+    "": "DmarcReportRecord"
+   },
+   "DmarcTroubleshoot": {
+    "": "DmarcTroubleshoot"
+   },
+   "Domain": {
+    "": "Domain"
+   },
+   "EmailAlias": {
+    "": "EmailAlias"
+   },
+   "GroupAccount": {
+    "": "GroupAccount"
+   },
+   "Log": {
+    "": "Log"
+   },
+   "MailingList": {
+    "": "MailingList"
+   },
+   "MtaRoute": {
+    "Local": "MtaRouteCommon",
+    "Mx": "MtaRouteMx",
+    "Relay": "MtaRouteRelay"
+   },
+   "MtaRouteCommon": {
+    "": "MtaRouteCommon"
+   },
+   "MtaRouteRelay": {
+    "": "MtaRouteRelay"
+   },
+   "PasswordCredential": {
+    "": "PasswordCredential"
+   },
+   "Permissions": {
+    "Inherit": null,
+    "Merge": "PermissionsList",
+    "Replace": "PermissionsList"
+   },
+   "PermissionsList": {
+    "": "PermissionsList"
+   },
+   "QueuedMessage": {
+    "": "QueuedMessage"
+   },
+   "QueuedRecipient": {
+    "": "QueuedRecipient"
+   },
+   "SecondaryCredential": {
+    "": "SecondaryCredential"
+   },
+   "ServerResponse": {
+    "": "ServerResponse"
+   },
+   "Sharing": {
+    "": "Sharing"
+   },
+   "SpamClassify": {
+    "": "SpamClassify"
+   },
+   "Task": {
+    "AccountMaintenance": "TaskAccountMaintenance",
+    "AcmeRenewal": "TaskDomainManagement",
+    "CalendarAlarmEmail": "TaskCalendarAlarmEmail",
+    "CalendarAlarmNotification": "TaskCalendarAlarmNotification",
+    "CalendarItipMessage": "TaskCalendarItipMessage",
+    "DestroyAccount": "TaskDestroyAccount",
+    "DkimManagement": "TaskDomainManagement",
+    "DmarcReport": "TaskDmarcReport",
+    "DnsManagement": "TaskDnsManagement",
+    "IndexDocument": "TaskIndexDocument",
+    "IndexTrace": "TaskIndexTrace",
+    "MergeThreads": "TaskMergeThreads",
+    "RestoreArchivedItem": "TaskRestoreArchivedItem",
+    "SpamFilterMaintenance": "TaskSpamFilterMaintenance",
+    "StoreMaintenance": "TaskStoreMaintenance",
+    "TenantMaintenance": "TaskTenantMaintenance",
+    "TlsReport": "TaskTlsReport",
+    "UnindexDocument": "TaskIndexDocument"
+   },
+   "TaskAccountMaintenance": {
+    "": "TaskAccountMaintenance"
+   },
+   "TaskDnsManagement": {
+    "": "TaskDnsManagement"
+   },
+   "TaskDomainManagement": {
+    "": "TaskDomainManagement"
+   },
+   "TaskSpamFilterMaintenance": {
+    "": "TaskSpamFilterMaintenance"
+   },
+   "TaskStatus": {
+    "Failed": "TaskStatusFailed",
+    "Pending": "TaskStatusPending",
+    "Retry": "TaskStatusRetry"
+   },
+   "TaskStatusFailed": {
+    "": "TaskStatusFailed"
+   },
+   "TaskStatusRetry": {
+    "": "TaskStatusRetry"
+   },
+   "TlsExternalReport": {
+    "": "TlsExternalReport"
+   },
+   "TlsFailureDetails": {
+    "": "TlsFailureDetails"
+   },
+   "TlsReport": {
+    "": "TlsReport"
+   },
+   "TlsReportPolicy": {
+    "": "TlsReportPolicy"
+   },
+   "UserAccount": {
+    "": "UserAccount"
+   },
+   "UserRoles": {
+    "Admin": null,
+    "Custom": "CustomRoles",
+    "User": null
+   }
+  }
+ },
+ "1.x": {
+  "enums": {
+   "BlockReason": [
+    "authFailure",
+    "loitering",
+    "manual",
+    "other",
+    "portScanning",
+    "rcptToFailure"
+   ],
+   "DmarcResult": [
+    "fail",
+    "pass",
+    "unspecified"
+   ],
+   "Permission": [
+    "authenticate",
+    "sysAccountCreate",
+    "sysAccountQuery"
+   ],
+   "StorageQuota": [
+    "maxAddressBooks",
+    "maxApiKeys",
+    "maxAppPasswords",
+    "maxBookingPages",
+    "maxCalendarEventNotifications",
+    "maxCalendarEvents",
+    "maxCalendars",
+    "maxContactCards",
+    "maxDiskQuota",
+    "maxEmailIdentities",
+    "maxEmailSubmissions",
+    "maxEmails",
+    "maxFiles",
+    "maxFolders",
+    "maxMailboxes",
+    "maxMaskedAddresses",
+    "maxParticipantIdentities",
+    "maxPasskeys",
+    "maxPolls",
+    "maxPublicKeys",
+    "maxPushSubscriptions",
+    "maxSieveScripts"
+   ],
+   "TaskAccountMaintenanceType": [
+    "purge",
+    "rebuildShares",
+    "recalculateImapUid",
+    "recalculateQuota",
+    "reindex"
+   ],
+   "TaskSpamFilterMaintenanceType": [
+    "abort",
+    "reset",
+    "retrain",
+    "train",
+    "updateRules"
+   ]
+  },
+  "fields": {
+   "AllowedIp": [
+    "address",
+    "createdAt",
+    "expiresAt",
+    "reason"
+   ],
+   "BlockedIp": [
+    "address",
+    "createdAt",
+    "expiresAt",
+    "reason"
+   ],
+   "DeliveryError": [
+    "errorCommand",
+    "errorMessage",
+    "errorType",
+    "responseCode",
+    "responseEnhanced",
+    "responseHostname",
+    "responseMessage"
+   ],
+   "Dkim1Signature": [
+    "auid",
+    "canonicalization",
+    "createdAt",
+    "domainId",
+    "expire",
+    "headers",
+    "memberTenantId",
+    "nextTransitionAt",
+    "privateKey",
+    "publicKey",
+    "report",
+    "selector",
+    "stage",
+    "thirdParty",
+    "thirdPartyHash"
+   ],
+   "Dkim2Signature": [
+    "createdAt",
+    "domainId",
+    "flags",
+    "instanceHashes",
+    "memberTenantId",
+    "nextTransitionAt",
+    "privateKey",
+    "publicKey",
+    "selector",
+    "stage"
+   ],
+   "DmarcExternalReport": [
+    "expiresAt",
+    "from",
+    "memberTenantId",
+    "receivedAt",
+    "report",
+    "subject",
+    "to"
+   ],
+   "DmarcReport": [
+    "dateRangeEnd",
+    "dateRangeStart",
+    "email",
+    "errors",
+    "extensions",
+    "extraContactInfo",
+    "generator",
+    "orgName",
+    "policyAdkim",
+    "policyAspf",
+    "policyDiscoveryMethod",
+    "policyDisposition",
+    "policyDomain",
+    "policyFailureReportingOptions",
+    "policyNp",
+    "policySubdomainDisposition",
+    "policyTestingMode",
+    "policyVersion",
+    "records",
+    "reportId",
+    "version"
+   ],
+   "DmarcReportRecord": [
+    "count",
+    "dkimResults",
+    "envelopeFrom",
+    "envelopeTo",
+    "evaluatedDisposition",
+    "evaluatedDkim",
+    "evaluatedSpf",
+    "extensions",
+    "headerFrom",
+    "policyOverrideReasons",
+    "sourceIp",
+    "spfResults"
+   ],
+   "DmarcTroubleshoot": [
+    "arcResult",
+    "dkim2Pass",
+    "dkim2Result",
+    "dkimPass",
+    "dkimResults",
+    "dmarcPass",
+    "dmarcPolicy",
+    "dmarcResult",
+    "ehloDomain",
+    "elapsed",
+    "ipRevPtr",
+    "ipRevResult",
+    "mailFrom",
+    "message",
+    "rcptTo",
+    "remoteIp",
+    "spfEhloDomain",
+    "spfEhloResult",
+    "spfMailFromDomain",
+    "spfMailFromResult"
+   ],
+   "Domain": [
+    "aliases",
+    "allowRelaying",
+    "allowScimProvisioning",
+    "branding",
+    "catchAllAddress",
+    "certificateManagement",
+    "createdAt",
+    "description",
+    "directoryId",
+    "dkimManagement",
+    "dnsManagement",
+    "dnsZoneFile",
+    "enable",
+    "memberTenantId",
+    "name",
+    "publicHostname",
+    "reportAddressUri",
+    "subAddressing"
+   ],
+   "EmailAlias": [
+    "description",
+    "domainId",
+    "enable",
+    "name"
+   ],
+   "GroupAccount": [
+    "aliases",
+    "createdAt",
+    "description",
+    "domainId",
+    "emailAddress",
+    "externalId",
+    "locale",
+    "memberTenantId",
+    "name",
+    "permissions",
+    "quotas",
+    "roles",
+    "timeZone",
+    "usedDiskQuota"
+   ],
+   "Log": [
+    "details",
+    "event",
+    "level",
+    "timestamp"
+   ],
+   "MailingList": [
+    "aliases",
+    "description",
+    "domainId",
+    "emailAddress",
+    "memberTenantId",
+    "name",
+    "recipients"
+   ],
+   "MtaRouteCommon": [
+    "description",
+    "name"
+   ],
+   "MtaRouteRelay": [
+    "allowInvalidCerts",
+    "auth",
+    "description",
+    "host",
+    "implicitTls",
+    "name",
+    "port",
+    "protocol",
+    "tlsSettings"
+   ],
+   "PasswordCredential": [
+    "allowedIps",
+    "credentialId",
+    "expiresAt",
+    "otpUrl",
+    "secret"
+   ],
+   "PermissionsList": [
+    "disabledPermissions",
+    "enabledPermissions"
+   ],
+   "QueuedMessage": [
+    "blobId",
+    "createdAt",
+    "envId",
+    "flags",
+    "nextNotify",
+    "nextRetry",
+    "priority",
+    "receivedFromIp",
+    "receivedViaPort",
+    "recipients",
+    "returnPath",
+    "size"
+   ],
+   "QueuedRecipient": [
+    "expires",
+    "flags",
+    "notifyCount",
+    "notifyDue",
+    "orcpt",
+    "queueName",
+    "retryCount",
+    "retryDue",
+    "status"
+   ],
+   "ReloadSettingsResult": [
+    "warnings"
+   ],
+   "SecondaryCredential": [
+    "allowedIps",
+    "createdAt",
+    "credentialId",
+    "description",
+    "expiresAt",
+    "permissions",
+    "secret"
+   ],
+   "ServerResponse": [
+    "responseCode",
+    "responseEnhanced",
+    "responseHostname",
+    "responseMessage"
+   ],
+   "Sharing": [
+    "allowDirectoryQueries",
+    "listMailingLists",
+    "maxShares"
+   ],
+   "SpamClassify": [
+    "aiFacts",
+    "aiGate",
+    "aiVerdict",
+    "authenticatedAs",
+    "ehloDomain",
+    "isTls",
+    "mailFrom",
+    "mailFromParameters",
+    "message",
+    "rcptTo",
+    "remoteIp",
+    "result",
+    "score",
+    "tags"
+   ],
+   "TaskAccountMaintenance": [
+    "accountId",
+    "due",
+    "maintenanceType",
+    "status"
+   ],
+   "TaskDnsManagement": [
+    "domainId",
+    "due",
+    "onSuccessRenewCertificate",
+    "status",
+    "updateRecords"
+   ],
+   "TaskDomainManagement": [
+    "domainId",
+    "due",
+    "status"
+   ],
+   "TaskSpamFilterMaintenance": [
+    "due",
+    "maintenanceType",
+    "status"
+   ],
+   "TaskStatusFailed": [
+    "createdAt",
+    "failedAt",
+    "failedAttemptNumber",
+    "failureReason"
+   ],
+   "TaskStatusRetry": [
+    "attemptNumber",
+    "createdAt",
+    "due",
+    "failureReason",
+    "firstFailedAt"
+   ],
+   "TlsExternalReport": [
+    "expiresAt",
+    "from",
+    "memberTenantId",
+    "receivedAt",
+    "report",
+    "subject",
+    "to"
+   ],
+   "TlsFailureDetails": [
+    "additionalInformation",
+    "failedSessionCount",
+    "failureReasonCode",
+    "receivingIp",
+    "receivingMxHelo",
+    "receivingMxHostname",
+    "resultType",
+    "sendingMtaIp"
+   ],
+   "TlsReport": [
+    "contactInfo",
+    "dateRangeEnd",
+    "dateRangeStart",
+    "organizationName",
+    "policies",
+    "reportId"
+   ],
+   "TlsReportPolicy": [
+    "failureDetails",
+    "mxHosts",
+    "policyDomain",
+    "policyStrings",
+    "policyType",
+    "totalFailedSessions",
+    "totalSuccessfulSessions"
+   ],
+   "UserAccount": [
+    "aliases",
+    "createdAt",
+    "credentials",
+    "description",
+    "domainId",
+    "emailAddress",
+    "encryptionAtRest",
+    "externalId",
+    "locale",
+    "memberGroupIds",
+    "memberTenantId",
+    "name",
+    "permissions",
+    "quotas",
+    "roles",
+    "timeZone",
+    "usedDiskQuota"
+   ]
+  },
+  "filters": {
+   "Account/Group": [
+    "domainId",
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "Account/User": [
+    "domainId",
+    "memberGroupIds",
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "AllowedIp": [
+    "address"
+   ],
+   "BlockedIp": [
+    "address"
+   ],
+   "Domain": [
+    "memberTenantId",
+    "name",
+    "text"
+   ],
+   "Log": [
+    "event",
+    "level",
+    "text",
+    "timestamp"
+   ],
+   "MailingList": [
+    "memberTenantId",
+    "text"
+   ],
+   "QueuedMessage": [
+    "due",
+    "queueName",
+    "returnPath",
+    "text",
+    "to"
+   ],
+   "Task": [
+    "@type",
+    "due",
+    "status"
+   ]
+  },
+  "singletons": [
+   "AccountPassword",
+   "AccountSettings",
+   "AddressBook",
+   "Asn",
+   "Authentication",
+   "BlobStore",
+   "BookingProfile",
+   "Bootstrap",
+   "Branding",
+   "Cache",
+   "Calendar",
+   "CalendarAlarm",
+   "CalendarScheduling",
+   "CalendarSettings",
+   "Coordinator",
+   "DataRetention",
+   "DataStore",
+   "DkimReportSettings",
+   "DmarcReportSettings",
+   "DnsResolver",
+   "DsnReportSettings",
+   "Email",
+   "Encryption",
+   "Enterprise",
+   "Exchange",
+   "FileStorage",
+   "Http",
+   "HttpForm",
+   "Imap",
+   "InMemoryStore",
+   "Jmap",
+   "Metadata",
+   "Metrics",
+   "MetricsStore",
+   "MtaExtensions",
+   "MtaInboundSession",
+   "MtaOutboundStrategy",
+   "MtaStageAuth",
+   "MtaStageConnect",
+   "MtaStageData",
+   "MtaStageEhlo",
+   "MtaStageMail",
+   "MtaStageRcpt",
+   "MtaSts",
+   "OidcProvider",
+   "ReportSettings",
+   "Search",
+   "SearchStore",
+   "Security",
+   "SenderAuth",
+   "Sharing",
+   "SieveSystemInterpreter",
+   "SieveUserInterpreter",
+   "SpamAi",
+   "SpamClassifier",
+   "SpamDnsblSettings",
+   "SpamPyzor",
+   "SpamSettings",
+   "SpfReportSettings",
+   "SystemSettings",
+   "TaskManager",
+   "TlsReportSettings",
+   "TracingStore",
+   "WebDav",
+   "cationResponse"
+  ],
+  "variants": {
+   "Account": {
+    "Group": "GroupAccount",
+    "Resource": "ResourceAccount",
+    "User": "UserAccount"
+   },
+   "Action": {
+    "ClassifySpam": "SpamClassify",
+    "InvalidateCaches": null,
+    "InvalidateNegativeCaches": null,
+    "PauseMtaQueue": null,
+    "ReloadBlockedIps": null,
+    "ReloadLookupStores": null,
+    "ReloadSettings": "ReloadSettingsResult",
+    "ReloadTlsCertificates": null,
+    "ResumeMtaQueue": null,
+    "TroubleshootDmarc": "DmarcTroubleshoot",
+    "UpdateApps": null
+   },
+   "AllowedIp": {
+    "": "AllowedIp"
+   },
+   "BlockedIp": {
+    "": "BlockedIp"
+   },
+   "Credential": {
+    "ApiKey": "SecondaryCredential",
+    "AppPassword": "SecondaryCredential",
+    "Passkey": "PasskeyCredential",
+    "Password": "PasswordCredential"
+   },
+   "DeliveryError": {
+    "": "DeliveryError"
+   },
+   "Dkim1Signature": {
+    "": "Dkim1Signature"
+   },
+   "Dkim2Signature": {
+    "": "Dkim2Signature"
+   },
+   "DkimManagement": {
+    "Automatic": "DkimManagementProperties",
+    "Manual": null
+   },
+   "DkimSignature": {
+    "Dkim1Ed25519Sha256": "Dkim1Signature",
+    "Dkim1RsaSha256": "Dkim1Signature",
+    "Dkim2Ed25519Sha256": "Dkim2Signature",
+    "Dkim2MlDsa44": "Dkim2Signature",
+    "Dkim2RsaSha256": "Dkim2Signature"
+   },
+   "DmarcExternalReport": {
+    "": "DmarcExternalReport"
+   },
+   "DmarcReport": {
+    "": "DmarcReport"
+   },
+   "DmarcReportRecord": {
+    "": "DmarcReportRecord"
+   },
+   "DmarcTroubleshoot": {
+    "": "DmarcTroubleshoot"
+   },
+   "Domain": {
+    "": "Domain"
+   },
+   "EmailAlias": {
+    "": "EmailAlias"
+   },
+   "GroupAccount": {
+    "": "GroupAccount"
+   },
+   "Log": {
+    "": "Log"
+   },
+   "MailingList": {
+    "": "MailingList"
+   },
+   "MtaRoute": {
+    "Local": "MtaRouteCommon",
+    "Mx": "MtaRouteMx",
+    "Relay": "MtaRouteRelay"
+   },
+   "MtaRouteCommon": {
+    "": "MtaRouteCommon"
+   },
+   "MtaRouteRelay": {
+    "": "MtaRouteRelay"
+   },
+   "PasswordCredential": {
+    "": "PasswordCredential"
+   },
+   "Permissions": {
+    "Inherit": null,
+    "Merge": "PermissionsList",
+    "Replace": "PermissionsList"
+   },
+   "PermissionsList": {
+    "": "PermissionsList"
+   },
+   "QueuedMessage": {
+    "": "QueuedMessage"
+   },
+   "QueuedRecipient": {
+    "": "QueuedRecipient"
+   },
+   "ReloadSettingsResult": {
+    "": "ReloadSettingsResult"
+   },
+   "SecondaryCredential": {
+    "": "SecondaryCredential"
+   },
+   "ServerResponse": {
+    "": "ServerResponse"
+   },
+   "Sharing": {
+    "": "Sharing"
+   },
+   "SpamClassify": {
+    "": "SpamClassify"
+   },
+   "Task": {
+    "AccountMaintenance": "TaskAccountMaintenance",
+    "AcmeRenewal": "TaskDomainManagement",
+    "BlobRecode": "TaskBlobRecode",
+    "BookingMessage": "TaskBookingMessage",
+    "BookingTimeout": "TaskBookingTimeout",
+    "CalendarAlarmEmail": "TaskCalendarAlarmEmail",
+    "CalendarAlarmNotification": "TaskCalendarAlarmNotification",
+    "CalendarItipMessage": "TaskCalendarItipMessage",
+    "DestroyAccount": "TaskDestroyAccount",
+    "DkimManagement": "TaskDomainManagement",
+    "DmarcReport": "TaskDmarcReport",
+    "DmarcReportWindow": "TaskReportWindow",
+    "DnsManagement": "TaskDnsManagement",
+    "ExternalPublicKeyMaintenance": "TaskExternalPublicKeyMaintenance",
+    "MergeThreads": "TaskMergeThreads",
+    "PollMessage": "TaskPollMessage",
+    "RestoreArchivedItem": "TaskRestoreArchivedItem",
+    "ShareRevokeCleanup": "TaskShareRevokeCleanup",
+    "SpamFilterMaintenance": "TaskSpamFilterMaintenance",
+    "StoreMaintenance": "TaskStoreMaintenance",
+    "TenantMaintenance": "TaskTenantMaintenance",
+    "TlsReport": "TaskTlsReport",
+    "TlsReportWindow": "TaskReportWindow"
+   },
+   "TaskAccountMaintenance": {
+    "": "TaskAccountMaintenance"
+   },
+   "TaskDnsManagement": {
+    "": "TaskDnsManagement"
+   },
+   "TaskDomainManagement": {
+    "": "TaskDomainManagement"
+   },
+   "TaskSpamFilterMaintenance": {
+    "": "TaskSpamFilterMaintenance"
+   },
+   "TaskStatus": {
+    "Failed": "TaskStatusFailed",
+    "Pending": "TaskStatusPending",
+    "Retry": "TaskStatusRetry",
+    "Stalled": "TaskStatusRetry"
+   },
+   "TaskStatusFailed": {
+    "": "TaskStatusFailed"
+   },
+   "TaskStatusRetry": {
+    "": "TaskStatusRetry"
+   },
+   "TlsExternalReport": {
+    "": "TlsExternalReport"
+   },
+   "TlsFailureDetails": {
+    "": "TlsFailureDetails"
+   },
+   "TlsReport": {
+    "": "TlsReport"
+   },
+   "TlsReportPolicy": {
+    "": "TlsReportPolicy"
+   },
+   "UserAccount": {
+    "": "UserAccount"
+   },
+   "UserRoles": {
+    "Admin": null,
+    "Custom": "CustomRoles",
+    "User": null
+   }
+  }
+ }
+}

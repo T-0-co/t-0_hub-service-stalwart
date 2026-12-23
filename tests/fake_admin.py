@@ -3,6 +3,10 @@
 Implements the generic x:<Type>/get|set|query semantics described in
 docs/stalwart-management-api.md with an in-memory object store, plus the few
 type-specific behaviours the admin tools depend on.
+
+Field names are checked against tests/data/schema_names.json, an extract of the schemas that
+0.16.27 and 1.3.2 ship: like the real server, a create or patch with an unknown field is refused
+and an unknown name in `properties` is ignored. `FakeStalwartAdmin(v1=True)` is a Stalwart 1.x.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import itertools
 import json
 from collections import defaultdict
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
@@ -20,6 +25,7 @@ from starlette.responses import JSONResponse, Response
 from tests import fake_jmap as fj
 
 MANAGEMENT = "urn:stalwart:jmap"
+SCHEMAS = json.loads((Path(__file__).parent / "data" / "schema_names.json").read_text())
 SECRET_MASK = "****"
 REQUIRED = {
     "Account": ("@type", "name", "domainId"),
@@ -36,18 +42,7 @@ UNIQUE = {
     "AllowedIp": ("address",),
     "BlockedIp": ("address",),
 }
-ACTIONS = {
-    "ReloadSettings",
-    "ReloadTlsCertificates",
-    "ReloadBlockedIps",
-    "ReloadLookupStores",
-    "InvalidateCaches",
-    "InvalidateNegativeCaches",
-    "PauseMtaQueue",
-    "ResumeMtaQueue",
-    "TroubleshootDmarc",
-    "ClassifySpam",
-}
+NESTED = {"aliases": "EmailAlias", "credentials": "Credential"}  # lists of objects that the tools write into
 COMPARE = ("IsGreaterThanOrEqual", "IsLessThanOrEqual", "IsGreaterThan", "IsLessThan")
 
 
@@ -69,12 +64,46 @@ def _apply_pointer(obj: dict, path: str, value: Any) -> None:
 
 
 class FakeStalwartAdmin(fj.FakeStalwart):
-    def __init__(self) -> None:
+    def __init__(self, v1: bool = False) -> None:
         super().__init__()
+        self.v1 = v1
+        self.schema = SCHEMAS["1.x" if v1 else "0.16"]
+        self.reload_warnings: list[str] = []
         self.objects: dict[str, dict[str, dict]] = defaultdict(dict)
         self.actions: list[dict] = []
         self.api_permissions = ["authenticate", "sysAccountGet", "sysAccountCreate", "sysDomainGet", "actionReloadSettings"]
         self._oid = itertools.count(1)
+
+    # ------------------------------------------------------------ schema
+
+    def _fields(self, type_: str, variant: str | None) -> set[str] | None:
+        """Field names of an object type, or None if the extract does not hold the type."""
+        variants = self.schema["variants"].get(type_)
+        if variants is None:
+            return None
+        if (variant or "") not in variants:
+            return set()
+        schema = variants[variant or ""]
+        return set(self.schema["fields"].get(schema, [])) if schema else set()
+
+    def _unknown(self, type_: str, obj: dict, variant: str | None) -> list[str]:
+        """Names in a create or patch that this server version does not know."""
+        known = self._fields(type_, variant)
+        if known is None:
+            return []
+        bad = []
+        for key, value in obj.items():
+            head, _, rest = key.partition("/")
+            if head == "@type":
+                continue
+            if head not in known:
+                bad.append(key)
+            elif head in NESTED and value:
+                items = {rest: value} if rest else value
+                for path, item in items.items():
+                    if isinstance(item, dict) and "/" not in path:
+                        bad += [f"{head}/{path}/{k}" for k in self._unknown(NESTED[head], item, item.get("@type"))]
+        return bad
 
     # ------------------------------------------------------------ seeding
 
@@ -99,7 +128,10 @@ class FakeStalwartAdmin(fj.FakeStalwart):
                 raise fj._MethodError("unknownMethod")
             args = self._resolve_refs(ctx, args)
             type_, _, method = name[2:].partition("/")
-            if method not in ("get", "set", "query"):
+            if not self.v1 and method == "query" and type_ in self.schema["singletons"]:
+                # Seen on 0.16.27: with another call in the request, the whole request is refused.
+                raise fj._RequestError(400, fj.ERR_PREFIX + "notRequest", "x:" + type_)
+            if method not in ("get", "set", "query") or (method == "query" and type_ in self.schema["singletons"]):
                 raise fj._MethodError("unknownMethod")
             result = getattr(self, f"_m_{method}")(type_, args)
         except fj._MethodError as err:
@@ -176,7 +208,9 @@ class FakeStalwartAdmin(fj.FakeStalwart):
         store = self.objects[type_]
         ids = args.get("ids")
         if ids is None:
-            ids = list(store)
+            ids = list(store)  # for a singleton that was never saved: nothing
+        elif type_ in self.schema["singletons"] and "singleton" in ids and "singleton" not in store:
+            return {"list": [{"id": "singleton"}], "notFound": None, "state": "s1"}
         found = [self._view(type_, store[i], args.get("properties")) for i in ids if i in store]
         return {"list": found, "notFound": [i for i in ids if i not in store] or None, "state": "s1"}
 
@@ -226,8 +260,11 @@ class FakeStalwartAdmin(fj.FakeStalwart):
         for cid, obj in (args.get("create") or {}).items():
             if type_ == "Action":
                 kind = obj.get("@type")
-                if kind not in ACTIONS:
+                if kind not in self.schema["variants"]["Action"]:
                     not_created[cid] = {"type": "invalidProperties", "properties": ["@type"]}
+                    continue
+                if bad := self._unknown("Action", obj, kind):
+                    not_created[cid] = {"type": "invalidPatch", "description": "Invalid key for object", "properties": bad}
                     continue
                 self.actions.append(copy.deepcopy(obj))
                 if kind == "TroubleshootDmarc":
@@ -236,9 +273,14 @@ class FakeStalwartAdmin(fj.FakeStalwart):
                     created[cid] = {"score": 1.5, "result": "ham", "tags": {}}
                 else:
                     created[cid] = {"id": f"act{len(self.actions)}"}
+                    if self.v1 and kind == "ReloadSettings":
+                        created[cid]["warnings"] = {w: True for w in self.reload_warnings}
                 continue
             if type_ in ("QueuedMessage", "DmarcExternalReport", "TlsExternalReport", "Log"):
                 not_created[cid] = {"type": "forbidden", "description": f"{type_} cannot be created"}
+                continue
+            if bad := self._unknown(type_, obj, obj.get("@type")):
+                not_created[cid] = {"type": "invalidPatch", "description": "Invalid property", "properties": bad}
                 continue
             missing = [p for p in REQUIRED.get(type_, ()) if not obj.get(p)]
             if missing:
@@ -255,12 +297,18 @@ class FakeStalwartAdmin(fj.FakeStalwart):
             created[cid] = {"id": oid}
         for oid, patch in (args.get("update") or {}).items():
             if oid not in store:
-                not_updated[oid] = {"type": "notFound"}
-                continue
+                if oid == "singleton" and type_ in self.schema["singletons"]:
+                    self.put(type_, {}, "singleton")
+                else:
+                    not_updated[oid] = {"type": "notFound"}
+                    continue
             if type_ in ("DmarcExternalReport", "TlsExternalReport"):
                 not_updated[oid] = {"type": "forbidden", "description": "External reports cannot be updated"}
                 continue
             obj = store[oid]
+            if bad := self._unknown(type_, patch, obj.get("@type")):
+                not_updated[oid] = {"type": "invalidPatch", "description": "Invalid property", "properties": bad}
+                continue
             for key, value in patch.items():
                 if "/" in key:
                     _apply_pointer(obj, key, value)

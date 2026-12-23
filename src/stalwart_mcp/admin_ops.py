@@ -1,6 +1,7 @@
-"""Server administration over Stalwart 0.16's JMAP management API (`urn:stalwart:jmap`).
+"""Server administration over Stalwart's JMAP management API (`urn:stalwart:jmap`), 0.16 and 1.x.
 
-Reference with all sources: docs/stalwart-management-api.md. Rules that bite:
+Reference with all sources: docs/stalwart-management-api.md. Field names differ between 0.16
+and 1.x: use compat.read / compat.wire and run scripts/check_schema.py. Rules that bite:
 
 @gotcha Management objects are `x:<Type>` with only /get, /set and /query. There is no
         /changes, and `accountId` is never sent (it defaults to the caller).
@@ -19,7 +20,8 @@ import re
 import secrets
 from typing import Any
 
-from .errors import InvalidInput, NotFound, Refused, SetError
+from . import compat
+from .errors import InvalidInput, NotFound, Refused, SetError, StalwartError
 from .jmap import MANAGEMENT, Jmap, ref
 from .render import compact
 
@@ -229,7 +231,7 @@ def summarize_account(acc: dict[str, Any], domains: dict[str, str], groups: dict
             "type": acc.get("@type"),
             "name": acc.get("description"),
             "aliases": [
-                _addr(a.get("name"), a.get("domainId"), domains) + ("" if a.get("enabled", True) else " (disabled)")
+                _addr(a.get("name"), a.get("domainId"), domains) + ("" if compat.read(a, "EmailAlias", "enable", True) else " (disabled)")
                 for _, a in sorted((acc.get("aliases") or {}).items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0)
             ],
             "admin": roles.get("@type") == "Admin" or None,
@@ -257,6 +259,7 @@ async def admin_info(j: Jmap) -> dict[str, Any]:
     permissions = data.get("permissions") or []
     out.update(
         {
+            "stalwart": "1.x" if session.is_v1 else "0.16",
             "edition": data.get("edition"),
             "permission_count": len(permissions),
             "is_admin": any("account" in p.lower() and "create" in p.lower() for p in permissions),
@@ -319,7 +322,7 @@ async def get_account(j: Jmap, account: str) -> dict[str, Any]:
                     "description": cred.get("description"),
                     "expires": cred.get("expiresAt"),
                     "allowedIps": sorted(ip for ip, on in (cred.get("allowedIps") or {}).items() if on) or None,
-                    "two_factor": bool(cred.get("otpAuth")) or None,
+                    "two_factor": bool(compat.read(cred, "PasswordCredential", "otpUrl")) or None,
                     "created": cred.get("createdAt"),
                 }
             )
@@ -510,7 +513,9 @@ async def list_domains(j: Jmap, *, text: str | None = None, include_dkim: bool =
             "id",
             "name",
             "aliases",
-            "isEnabled",
+            # Both spellings: the server ignores the one it does not know.
+            "enable",
+            compat.RENAMED["Domain"]["enable"],
             "description",
             "dkimManagement",
             "dnsManagement",
@@ -541,7 +546,7 @@ async def list_domains(j: Jmap, *, text: str | None = None, include_dkim: bool =
                     "id": d["id"],
                     "name": d.get("name"),
                     "aliases": sorted(a for a, on in (d.get("aliases") or {}).items() if on),
-                    "enabled": d.get("isEnabled", True),
+                    "enabled": compat.read(d, "Domain", "enable"),
                     "description": d.get("description"),
                     "dkim": (d.get("dkimManagement") or {}).get("@type"),
                     "dns": (d.get("dnsManagement") or {}).get("@type"),
@@ -818,7 +823,7 @@ def _dmarc_summary(r: dict[str, Any]) -> dict[str, Any]:
             "org": rep.get("orgName"),
             "domain": rep.get("policyDomain"),
             "policy": rep.get("policyDisposition"),
-            "from": rep.get("dateRangeBegin"),
+            "from": compat.read(rep, "DmarcReport", "dateRangeStart"),
             "to": rep.get("dateRangeEnd"),
             "messages": total,
             "dmarc_fail": fail_count,
@@ -912,12 +917,25 @@ async def search_logs(j: Jmap, text: str | None = None, *, limit: int = 50, anch
 
 
 async def list_tasks(j: Jmap, *, failed_only: bool = False, task_type: str | None = None, limit: int = 50) -> dict[str, Any]:
-    filt: dict[str, Any] = {}
+    filt: dict[str, Any] = {"@type": task_type} if task_type else {}
+    # @gotcha 1.x has a second bad state: `Stalled`, a task that is still retried after repeated
+    #         failures. It needs attention just the same. Filters are AND only, hence one query each.
+    statuses: list[str | None] = [None]
     if failed_only:
-        filt["status"] = "Failed"
-    if task_type:
-        filt["@type"] = task_type
-    tasks, _ = await mquery(j, "Task", filter=filt, sort=[{"property": "due", "isAscending": True}], limit=max(1, min(limit, 500)))
+        statuses = ["Failed", "Stalled"] if (await j.session()).is_v1 else ["Failed"]
+    limit = max(1, min(limit, 500))
+    tasks: list[dict] = []
+    totals: dict[str, int] = {}
+    for status_ in statuses:
+        by_status = {**filt, "status": status_} if status_ else filt
+        found, q = await mquery(j, "Task", filter=by_status, sort=[{"property": "due", "isAscending": True}], limit=limit, total=True)
+        tasks += found
+        totals[status_ or "all"] = q.get("total") or len(found)
+    # @gotcha Failed tasks have no `due`: the server stores "never" and leaves the property out.
+    #         They sort last, as in the server's own order; sorted first they would push every
+    #         stalled task out of the list.
+    tasks.sort(key=lambda t: (not t.get("due"), t.get("due") or ""))
+    tasks = tasks[:limit]
     out = []
     for t in tasks:
         status = t.get("status") or {}
@@ -935,7 +953,13 @@ async def list_tasks(j: Jmap, *, failed_only: bool = False, task_type: str | Non
                 }
             )
         )
-    return {"count": len(out), "tasks": out}
+    result: dict[str, Any] = {"count": len(out), "tasks": out}
+    total = sum(totals.values())
+    if total > len(out):
+        result["total"] = total
+        per_status = f" ({', '.join(f'{n} {name}' for name, n in totals.items())})" if failed_only else ""
+        result["note"] = f"List cut: {len(out)} of {total} tasks shown{per_status}. Raise limit (at most 500) or set task_type."
+    return result
 
 
 async def run_task(
@@ -975,8 +999,9 @@ async def run_task(
 async def run_action(j: Jmap, action_type: str) -> dict[str, Any]:
     if action_type not in SIMPLE_ACTIONS:
         raise InvalidInput(f"action_type must be one of {', '.join(SIMPLE_ACTIONS)}.")
-    await action(j, action_type)
-    return {"done": action_type}
+    result = await action(j, action_type)
+    # 1.x returns configuration warnings with ReloadSettings; 0.16 only logs them.
+    return compact({"done": action_type, "warnings": sorted(result.get("warnings") or {})})
 
 
 async def diagnose(
@@ -1004,9 +1029,15 @@ async def diagnose(
     if kind == "spam":
         if not message:
             raise InvalidInput("Spam classification needs the raw message (load_attachment raw=true on the mail side).")
-        fields = {"message": message, "remoteIp": remote_ip, "ehloDomain": ehlo_domain, "envFrom": mail_from}
+        v1 = (await j.session()).is_v1
+        fields = {
+            "message": message,
+            "remoteIp": remote_ip,
+            "ehloDomain": ehlo_domain,
+            compat.wire(v1, "SpamClassify", "mailFrom"): mail_from,
+        }
         if recipients:
-            fields["envRcptTo"] = {r: True for r in recipients}
+            fields[compat.wire(v1, "SpamClassify", "rcptTo")] = {r: True for r in recipients}
         return await action(j, "ClassifySpam", **fields)
     raise InvalidInput("kind must be 'dmarc' or 'spam'.")
 
@@ -1034,19 +1065,21 @@ async def query_objects(
     limit: int = 50,
 ) -> dict[str, Any]:
     name = _type(type_)
-    if ids or name in (
-        "Security",
-        "SystemSettings",
-        "Authentication",
-        "TaskManager",
-        "SpamClassifier",
-        "MtaOutboundStrategy",
-        "Jmap",
-        "Email",
-    ):
-        objects = await mget(j, name, ids or None, properties)
+    if ids:
+        objects = await mget(j, name, ids, properties)
         return {"type": name, "count": len(objects), "objects": objects}
-    objects, q = await mquery(j, name, filter=filter, properties=properties, limit=max(1, min(int(limit or 50), 500)), total=True)
+    try:
+        objects, q = await mquery(j, name, filter=filter, properties=properties, limit=max(1, min(int(limit or 50), 500)), total=True)
+    except StalwartError as exc:
+        # @gotcha 0.16 rejects the whole request (HTTP 400, notRequest) when it contains the
+        #         /query of a settings object together with other calls. 1.x answers unknownMethod.
+        whole_request = type(exc) is StalwartError and "error:notRequest" in str(exc.details.get("body", ""))
+        if not whole_request and getattr(exc, "type", None) != "unknownMethod":
+            raise
+        # @gotcha Settings objects are singletons without /query. Ask for the id "singleton":
+        #         `ids: null` returns an empty list as long as the object was never saved.
+        objects = await mget(j, name, ["singleton"], properties)
+        return {"type": name, "count": len(objects), "objects": objects}
     return {"type": name, "total": q.get("total"), "count": len(objects), "objects": objects}
 
 
@@ -1064,7 +1097,15 @@ async def set_object(
         raise InvalidInput("Use run_action or diagnose for actions.")
     if not (create or update or destroy):
         raise InvalidInput("Pass create, update or destroy.")
-    res = await mset(j, name, create=create, update=update, destroy=destroy, what=f"{name} change")
+    try:
+        res = await mset(j, name, create=create, update=update, destroy=destroy, what=f"{name} change")
+    except SetError as exc:
+        if any(d.get("type") in ("invalidPatch", "invalidProperties") for d in exc.details.values()):
+            exc.hint = (
+                "Field names differ between Stalwart 0.16 and 1.x (e.g. MtaRoute address -> host). Read an existing object "
+                "with query_objects for the names this server uses."
+            )
+        raise
     out = compact(
         {
             "type": name,
@@ -1074,6 +1115,8 @@ async def set_object(
         }
     )
     if reload:
-        await action(j, "ReloadBlockedIps" if name == "BlockedIp" else "ReloadSettings")
+        result = await action(j, "ReloadBlockedIps" if name == "BlockedIp" else "ReloadSettings")
         out["reloaded"] = True
+        if result.get("warnings"):
+            out["warnings"] = sorted(result["warnings"])
     return out

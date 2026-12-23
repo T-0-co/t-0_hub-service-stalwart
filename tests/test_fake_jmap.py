@@ -682,7 +682,7 @@ async def test_blob_upload_reference_and_sieve_lifecycle() -> None:
         assert responses[4][1]["notCreated"]["x"]["type"] == "invalidSieve"
         assert fake.blob(acc, script["blobId"]).decode() == VALID_SIEVE
 
-        second = fake.add_sieve_script(acc, "vacation", 'if anyof (true) { keep; } # "comment\n')
+        second = fake.add_sieve_script(acc, "mine", 'if anyof (true) { keep; } # "comment\n')
         resp = await one(c, "SieveScript/set", {"accountId": acc, "destroy": [script["id"]]})
         assert resp["notDestroyed"][script["id"]]["type"] == "scriptIsActive"
         resp = await one(c, "SieveScript/set", {"accountId": acc, "onSuccessActivateScript": second})
@@ -692,10 +692,8 @@ async def test_blob_upload_reference_and_sieve_lifecycle() -> None:
         resp = await one(c, "SieveScript/set", {"accountId": acc, "destroy": [script["id"]], "onSuccessDeactivateScript": True})
         assert resp["destroyed"] == [script["id"]] and resp["updated"] == {second: {"isActive": False}}
         scripts = await one(c, "SieveScript/get", {"accountId": acc, "ids": None})
-        assert [(s["name"], s["isActive"]) for s in scripts["list"]] == [("vacation", False)]
-        dup = await one(
-            c, "SieveScript/set", {"accountId": acc, "create": {"d": {"name": "vacation", "blobId": scripts["list"][0]["blobId"]}}}
-        )
+        assert [(s["name"], s["isActive"]) for s in scripts["list"]] == [("mine", False)]
+        dup = await one(c, "SieveScript/set", {"accountId": acc, "create": {"d": {"name": "mine", "blobId": scripts["list"][0]["blobId"]}}})
         assert dup["notCreated"]["d"]["type"] == "alreadyExists"
         bad = fake.add_sieve_script(acc, "tmp", "keep;")
         upd = await one(c, "SieveScript/set", {"accountId": acc, "update": {bad: {"isActive": True}}})

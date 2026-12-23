@@ -48,7 +48,8 @@ def register_admin_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> N
     @server.tool(
         name="admin_info",
         title="Admin Info",
-        description="Who am I as administrator: login, edition and the management permissions of this credential.",
+        description="Who am I as administrator: login, server generation (0.16 or 1.x), edition and the management "
+        "permissions of this credential.",
         annotations=READ,
     )
     async def admin_info(ctx: Context) -> CallToolResult:
@@ -330,7 +331,9 @@ def register_admin_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> N
     @server.tool(
         name="list_tasks",
         title="List Background Tasks",
-        description="Pending, retrying and failed background tasks (DKIM, DNS, ACME, spam training, account maintenance).",
+        description="Pending, retrying and failed background tasks (DKIM, DNS, ACME, spam training, account maintenance). "
+        "failed_only also covers tasks that keep failing (status Stalled, Stalwart 1.x). "
+        "Sorted by due date; a note says when limit cut the list.",
         annotations=READ,
     )
     async def list_tasks(ctx: Context, failed_only: bool = False, task_type: str | None = None, limit: int = 50) -> CallToolResult:
@@ -408,7 +411,8 @@ def register_admin_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> N
         name="query_objects",
         title="Query Any Management Object",
         description="Read any Stalwart management object type (e.g. MtaRoute, Security, SystemSettings, Role, "
-        "DkimSignature) by ids or filter (AND only). Types and fields: https://stalw.art/docs/ref/",
+        "DkimSignature) by ids or filter (AND only). Settings objects (Security, SystemSettings …) need neither. Field names "
+        "differ between Stalwart 0.16 and 1.x; types and fields: https://stalw.art/docs/ref/",
         annotations=READ,
     )
     async def query_objects(
@@ -426,7 +430,8 @@ def register_admin_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> N
         title="Change Any Management Object",
         description="Create, update (JSON-pointer patches allowed) or destroy any management object. Expert tool: "
         "Lists are objects keyed '0','1',…, sets are {value: true}, durations in ms. reload=true runs ReloadSettings "
-        "(ReloadBlockedIps for BlockedIp) afterwards. Prefer the specific tools.",
+        "(ReloadBlockedIps for BlockedIp) afterwards. Settings objects have the id 'singleton'. Read the object first: field "
+        "names differ between Stalwart 0.16 and 1.x. Prefer the specific tools.",
         annotations=DESTRUCTIVE,
     )
     async def set_object(
