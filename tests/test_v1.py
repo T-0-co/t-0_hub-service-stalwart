@@ -9,7 +9,7 @@ import pytest
 
 from stalwart_mcp import ops, sieve_guard
 from stalwart_mcp.credentials import credential_from_headers
-from stalwart_mcp.errors import InvalidInput, Refused
+from stalwart_mcp.errors import InvalidInput, NotFound, Refused
 from stalwart_mcp.jmap import Jmap
 from tests.conftest import USER
 
@@ -110,6 +110,45 @@ async def test_sharing_explains_disabled_directory_queries(v1, team, owner):
     assert (await ops.share_mailbox(owner, "list"))["shared_with"] is None  # needs no lookup
 
 
+async def test_existing_share_without_directory_queries(v1, team, owner, j):
+    """The person behind a share has no name then; list says so and revoke takes the id."""
+    await ops.share_mailbox(owner, "grant", with_user=USER, confirm=True)
+    assert "names_unresolved" not in await ops.share_mailbox(owner, "list")
+    v1.directory_queries = False
+    listed = await ops.share_mailbox(owner, "list")
+    assert list(listed["shared_with"]) == [v1.acc_id]
+    assert v1.acc_id in listed["names_unresolved"] and "allowDirectoryQueries" in listed["names_unresolved"]
+
+    with pytest.raises(Refused) as exc:
+        await ops.share_mailbox(owner, "revoke", with_user=USER)
+    assert "id that action=list shows" in exc.value.hint
+    for nobody in (None, "", "nobody"):
+        with pytest.raises(InvalidInput):
+            await ops.share_mailbox(owner, "revoke", with_user=nobody)
+    with pytest.raises(InvalidInput):  # an id is no way to grant
+        await ops.share_mailbox(owner, "grant", with_user=v1.acc_id, confirm=True)
+
+    one = await ops.share_mailbox(owner, "revoke", with_user=v1.acc_id, mailbox="inbox")
+    assert one["revoked"] == 1 and v1.acc_id in one["names_unresolved"]
+    rest = await ops.share_mailbox(owner, "revoke", with_user=v1.acc_id)
+    assert rest["revoked"] == len(v1.account(team).mailboxes) - 1 and "names_unresolved" not in rest
+    assert not any(mb["shareWith"] for mb in v1.account(team).mailboxes.values())
+
+
+async def test_revoke_by_address_of_a_mutual_share_without_directory_queries(v1, team, owner, j):
+    """The server names people whose mailbox the login can open itself, so list shows no id for them."""
+    await ops.share_mailbox(owner, "grant", with_user=USER, confirm=True)
+    await ops.share_mailbox(j, "grant", with_user=TEAM, confirm=True)
+    v1.directory_queries = False
+    assert list((await ops.share_mailbox(owner, "list"))["shared_with"]) == [USER]
+    assert (await ops.share_mailbox(owner, "revoke", with_user=USER.upper()))["revoked"] == len(v1.account(team).mailboxes)
+
+
+async def test_revoke_still_looks_up_addresses(v1, owner):
+    with pytest.raises(NotFound):
+        await ops.share_mailbox(owner, "revoke", with_user="nobody@example.com")
+
+
 # ---------------------------------------------------------------------- Sieve and vacation
 
 
@@ -140,8 +179,9 @@ async def test_vacation_reports_the_filter_it_switched_off(fake, j, is_v1):
 
 
 async def test_filter_that_includes_managed_keeps_the_vacation_response(v1, j):
-    with pytest.raises(InvalidInput):
+    with pytest.raises(InvalidInput) as missing:
         await ops.save_filter(j, "mine", INCLUDING)  # nothing to include yet
+    assert ':optional "managed"' in missing.value.hint
     await ops.set_vacation(j, enabled=True, text="Away")
     with pytest.raises(Refused) as exc:
         await ops.save_filter(j, "mine", "keep;")
@@ -149,6 +189,19 @@ async def test_filter_that_includes_managed_keeps_the_vacation_response(v1, j):
     saved = await ops.save_filter(j, "mine", INCLUDING)
     assert saved["active"] and saved["includes_server_script"] and "deactivated" not in saved
     assert "deactivated_filters" not in await ops.set_vacation(j, enabled=True, text="Longer")
+
+
+async def test_optional_include_can_be_saved_before_the_first_vacation_response(v1, j):
+    saved = await ops.save_filter(j, "mine", INCLUDING.replace(":personal", ":personal :optional"))
+    assert saved["active"] and saved["includes_server_script"]
+    assert "deactivated_filters" not in await ops.set_vacation(j, enabled=True, text="Away")
+
+
+def test_requires_script():
+    assert sieve_guard.requires_script(INCLUDING, "managed")
+    assert not sieve_guard.requires_script('include :personal :OPTIONAL "managed";', "managed")
+    assert sieve_guard.requires_script('include :optional "managed"; include "managed";', "managed")
+    assert not sieve_guard.requires_script('include "other";', "managed")
 
 
 def test_includes_script():

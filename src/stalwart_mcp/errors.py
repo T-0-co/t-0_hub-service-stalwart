@@ -26,7 +26,7 @@ class CredentialMissing(StalwartError):
 
 
 class AuthRejected(StalwartError):
-    """Stalwart answered 401/403.
+    """Stalwart answered 401, or a 403 that is not known to be about something else.
 
     @warn Never retry. Stalwart bans the source IP after failed logins (on some
           installations after a single one), for every account behind that IP.
@@ -42,6 +42,10 @@ class IpBlocked(StalwartError):
 
 class RateLimited(StalwartError):
     code = "RATE_LIMITED"
+
+
+class QuotaExceeded(StalwartError):
+    code = "QUOTA_EXCEEDED"
 
 
 class Unreachable(StalwartError):

@@ -71,7 +71,7 @@ One person, one login: function mailboxes (`hallo@`, `rechnungen@` …) are shar
 - **Sending from a shared mailbox is not possible**, neither on Stalwart 0.16 nor on 1.x (checked on 1.3.2): identities, submission, Sieve, vacation and quota are owner-only (`forbidden` in 0.16, `accountNotSupportedByMethod` in 1.x), even with `maySubmit`. `write_email` saves the draft in the shared mailbox's Drafts; the user sends it with that mailbox's own login. `send_email` refuses with that explanation instead of a server error.
 - **Group mailboxes can send on 1.x.** If the function mailbox is a group and the person is a member (`create_account kind=Group`, `update_account add_groups`), the login counts as its owner. `account_info` marks it `group`, and everything works there. 0.16 allows it too, but its session does not tell groups from shares, so the tools keep refusing there.
 - Shares are per folder; folders created later need another `grant`.
-- On 1.x, users can only share by address if an administrator set `Sharing.allowDirectoryQueries` (off by default). `share_mailbox` says so.
+- On 1.x, users can only share by address if an administrator set `Sharing.allowDirectoryQueries` (off by default). `share_mailbox` says so. Without it, `list` shows user ids instead of addresses, and `revoke` accepts such an id as `with_user`.
 
 ## Stalwart versions
 
@@ -108,7 +108,8 @@ Rules learned against a production Stalwart (0.16) and checked against 1.3.2, en
 
 - **Rejected credentials are never retried.** Stalwart bans the source IP after failed logins — on some setups
   after a single one — for every account behind that IP. A rejected credential is quarantined for an hour; a new
-  credential passes immediately.
+  credential passes immediately. That covers every 401 and every 403 except an exceeded quota and an upload refused for
+  a shared account. A plain "Forbidden" stays in: Stalwart also sends it for a blocked IP or an IP the credential is not allowed from.
 - **One pacing budget per process** (default 4 request starts/s, 4 concurrent). Stalwart counts per source IP, and
   behind a hub all users share one IP. Searches are batched into single JMAP requests with result references.
 - **Put this server's IP on Stalwart's allowed list** (Settings › Security › Allowed IPs) and then run the action

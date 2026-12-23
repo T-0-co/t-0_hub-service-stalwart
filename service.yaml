@@ -753,8 +753,8 @@ tools:
   title: Share Mailbox
   description: 'Share this login''s own folders with another user of the server, or list/revoke shares. level ''read'' (read
     only) or ''edit'' (read, move, flag, delete, drafts). Without mailbox: all current folders. grant needs confirm=true,
-    which you may only set after the user approved user, level and folders. Shared folders appear in the other user''s mail
-    client and account_info.'
+    which you may only set after the user approved user, level and folders. revoke also accepts a user id from list as with_user,
+    for servers that do not resolve names. Shared folders appear in the other user''s mail client and account_info.'
   annotations:
     readOnlyHint: false
     destructiveHint: false
@@ -772,7 +772,7 @@ tools:
         description: 'Default: list.'
       with_user:
         type: string
-        description: Email address of the user to share with.
+        description: Email address of the user; for revoke also an id from list.
       level:
         type: string
         enum:

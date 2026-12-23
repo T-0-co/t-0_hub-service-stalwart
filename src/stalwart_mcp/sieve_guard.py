@@ -14,6 +14,7 @@ _REDIRECT = re.compile(r'\bredirect\b((?:\s+:[a-z-]+(?:\s+"[^"]*")?)*)\s+"((?:[^
 _NOTIFY_MAILTO = re.compile(r'\bnotify\b[^;]*?"mailto:([^"?]+)', re.I)
 _STRING_LIST_REDIRECT = re.compile(r"\bredirect\b[^;]*\[", re.I)
 _INCLUDE = re.compile(r"\binclude\b([^;]*);", re.I)
+_OPTIONAL = re.compile(r":optional\b", re.I)
 _TEXT_END = re.compile(r"\r?\n\.\r?\n")
 
 
@@ -47,9 +48,19 @@ def _strip_comments(script: str) -> str:
     return "".join(out)
 
 
+def _personal_includes(script: str, name: str) -> list[str]:
+    found = (args.lower() for args in _INCLUDE.findall(_strip_comments(script)))
+    return [args for args in found if ":global" not in args and f'"{name.lower()}"' in args]
+
+
 def includes_script(script: str, name: str) -> bool:
     """Does the script run the personal script `name` via `include` (RFC 6609)?"""
-    return any(":global" not in args.lower() and f'"{name.lower()}"' in args.lower() for args in _INCLUDE.findall(_strip_comments(script)))
+    return bool(_personal_includes(script, name))
+
+
+def requires_script(script: str, name: str) -> bool:
+    """Does the script fail without the personal script `name`, i.e. include it without `:optional`?"""
+    return any(not _OPTIONAL.search(args.split('"', 1)[0]) for args in _personal_includes(script, name))
 
 
 def outbound_targets(script: str) -> list[str]:

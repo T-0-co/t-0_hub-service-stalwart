@@ -499,13 +499,14 @@ def register_mail_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> No
         description="Share this login's own folders with another user of the server, or list/revoke shares. "
         "level 'read' (read only) or 'edit' (read, move, flag, delete, drafts). Without mailbox: all current folders. "
         "grant needs confirm=true, which you may only set after the user approved user, level and folders. "
+        "revoke also accepts a user id from list as with_user, for servers that do not resolve names. "
         "Shared folders appear in the other user's mail client and account_info.",
         annotations=WRITE_IDEMPOTENT,
     )
     async def share_mailbox(
         ctx: Context,
         action: Literal["list", "grant", "revoke"] = "list",
-        with_user: Annotated[str | None, Field(description="Email address of the user to share with.")] = None,
+        with_user: Annotated[str | None, Field(description="Email address of the user; for revoke also an id from list.")] = None,
         level: Literal["read", "edit"] = "edit",
         mailbox: Annotated[str | None, Field(description="One folder (path, role or id). Default: all folders.")] = None,
         confirm: Annotated[bool, Field(description="Required for grant, after the user's explicit approval.")] = False,

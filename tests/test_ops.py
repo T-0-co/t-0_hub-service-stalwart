@@ -7,7 +7,7 @@ import pytest
 from stalwart_mcp import ops
 from stalwart_mcp import unsubscribe as unsub
 from stalwart_mcp.credentials import credential_from_headers
-from stalwart_mcp.errors import AuthRejected, InvalidInput, IpBlocked, NotFound, Refused
+from stalwart_mcp.errors import AuthRejected, InvalidInput, IpBlocked, NotFound, QuotaExceeded, Refused, StalwartError
 from stalwart_mcp.jmap import Jmap
 from tests.conftest import USER, png_bytes, tiny_pdf
 
@@ -433,3 +433,50 @@ async def test_throttling_429_and_limit_are_retried(j, fake):
     assert (await ops.search_emails(j))["total"] == 0
     fake.inject(503, '{"type":"urn:ietf:params:jmap:error:limit"}', times=2)
     assert (await ops.search_emails(j))["total"] == 0
+
+
+def _problem(title: str, detail: str, status: int = 403) -> dict:
+    return {"type": "about:blank", "status": status, "title": title, "detail": detail}
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (_problem("Quota exceeded", "You have exceeded your account quota."), QuotaExceeded),
+        (_problem("Tenant quota exceeded", "Your organization has exceeded its quota."), QuotaExceeded),
+        (_problem("Forbidden", "Files can only be uploaded to your own account. Upload to your account and use …"), StalwartError),
+    ],
+)
+async def test_harmless_403_does_not_lock_the_credential(fake, j, body, error):
+    await ops.list_mailboxes(j)
+    fake.inject(403, body)
+    with pytest.raises(error) as exc:
+        await ops.search_emails(j)
+    assert not isinstance(exc.value, AuthRejected) and exc.value.details["detail"].startswith(body["detail"][:20])
+    assert (await ops.search_emails(j))["count"] == 0  # the next request goes out
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (401, _problem("Unauthorized", "You have to authenticate first.", 401)),
+        (401, _problem("Quota exceeded", "You have exceeded your account quota.", 401)),
+        (
+            403,
+            _problem("Forbidden", "You do not have enough permissions to access this resource."),
+        ),  # also: IP not allowed for the credential
+        (403, _problem("Forbidden", "Forbidden")),  # blocked IP
+        (403, "<html>403 Forbidden</html>"),
+        (403, "[]"),
+        (403, ""),
+    ],
+)
+async def test_other_403_and_any_401_lock_the_credential(fake, j, status, body):
+    await ops.list_mailboxes(j)
+    fake.inject(status, body)
+    with pytest.raises(AuthRejected):
+        await ops.search_emails(j)
+    sent = len(fake.http_log)
+    with pytest.raises(AuthRejected):
+        await ops.search_emails(j)
+    assert len(fake.http_log) == sent

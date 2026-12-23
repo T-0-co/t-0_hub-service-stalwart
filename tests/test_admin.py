@@ -315,6 +315,24 @@ async def test_failed_only_includes_stalled_tasks(j, fake):
     assert [t["status"] for t in failed["tasks"]] == (["Failed", "Stalled"] if fake.v1 else ["Failed"])
 
 
+async def test_cut_task_list_is_reported_and_keeps_stalled_tasks(j, fake):
+    """The server gives failed tasks no `due`; they must not push the stalled ones out."""
+    for _ in range(3):
+        fake.put("Task", {"@type": "AcmeRenewal", "domainId": fake.domain, "status": {"@type": "Failed"}})
+    if fake.v1:
+        for day in (2, 1):
+            due = f"2026-12-0{day}T00:00:00Z"
+            fake.put("Task", {"@type": "AcmeRenewal", "domainId": fake.domain, "status": {"@type": "Stalled"}, "due": due})
+    cut = await ops.list_tasks(j, failed_only=True, limit=3)
+    assert cut["count"] == 3 and cut.get("total") == (5 if fake.v1 else None)
+    if fake.v1:
+        assert [t["status"] for t in cut["tasks"]] == ["Stalled", "Stalled", "Failed"]
+        assert cut["tasks"][0]["due"] < cut["tasks"][1]["due"]
+        assert "3 Failed, 2 Stalled" in cut["note"]
+    assert "note" not in await ops.list_tasks(j, failed_only=True)
+    assert (await ops.list_tasks(j, limit=1))["note"].startswith("List cut: 1 of")
+
+
 async def test_settings_objects_and_reload_warnings(j, fake):
     """Singletons have no /query and must be readable before they were ever saved."""
     fake.reload_warnings = ["Certificate expires soon"]

@@ -332,7 +332,8 @@ def register_admin_tools(server: MCPServer, runtime: Callable[[], Runtime]) -> N
         name="list_tasks",
         title="List Background Tasks",
         description="Pending, retrying and failed background tasks (DKIM, DNS, ACME, spam training, account maintenance). "
-        "failed_only also covers tasks that keep failing (status Stalled, Stalwart 1.x).",
+        "failed_only also covers tasks that keep failing (status Stalled, Stalwart 1.x). "
+        "Sorted by due date; a note says when limit cut the list.",
         annotations=READ,
     )
     async def list_tasks(ctx: Context, failed_only: bool = False, task_type: str | None = None, limit: int = 50) -> CallToolResult:

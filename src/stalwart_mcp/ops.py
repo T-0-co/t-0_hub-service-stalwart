@@ -1350,10 +1350,12 @@ async def save_filter(
     # @gotcha 1.x: a script that includes "managed" runs it, so the vacation response and the
     #         webmail rules stay in force although the server's script is no longer the active one.
     keeps_server_script = s.is_v1 and sieve_guard.includes_script(script, server_script)
-    if keeps_server_script and server_script not in {(sc.get("name") or "").lower() for sc in scripts}:
+    missing = server_script not in {(sc.get("name") or "").lower() for sc in scripts}
+    if missing and s.is_v1 and sieve_guard.requires_script(script, server_script):
         raise InvalidInput(
             f"The script includes '{server_script}', but this account has no such script yet.",
-            hint="It exists once the user has a vacation response or webmail rules. Leave the include out until then.",
+            hint="It exists once the user has a vacation response or webmail rules. To prepare the filter now, write "
+            f'`include :personal :optional "{server_script}";`: a missing script is then skipped.',
         )
     if keeps_server_script:
         active_other = [n for n in active_other if not compat.is_server_script(s.is_v1, n)]
@@ -1598,6 +1600,9 @@ async def share_mailbox(
           which the model may only set after the user approved user, level and mailboxes.
     @gotcha Shares are per folder. "All folders" means the folders that exist now; folders
             created later are not shared until this is run again.
+    @gotcha With Sharing.allowDirectoryQueries off (default of 1.x) the server neither looks up an
+            address nor names the person behind a share. Revoking must still work, so `revoke`
+            takes whoever is in the current shares, by id or by resolved name, without a lookup.
     """
     if action not in ("list", "grant", "revoke"):
         raise InvalidInput("action must be list, grant or revoke.")
@@ -1612,13 +1617,24 @@ async def share_mailbox(
     current = {mb["id"]: mb.get("shareWith") or {} for mb in res.get("list", [])}
     principal_ids = sorted({pid for share in current.values() for pid in share})
 
-    grantee: dict[str, Any] | None = None
-    if action != "list":
-        if not with_user or "@" not in with_user:
-            raise InvalidInput("with_user must be the email address of a user on this server.")
+    names: dict[str, str] = {}
+    if principal_ids:
+        got = await j.one("Principal/get", {"accountId": acc, "ids": principal_ids, "properties": ["id", "name", "email"]}, [PRINCIPALS])
+        names = {p["id"]: p.get("email") or p.get("name") or p["id"] for p in got.get("list", [])}
+
+    wanted = (with_user or "").strip()
+    grantee: str | None = None
+    if action == "revoke" and wanted:
+        grantee = next((p for p in principal_ids if p == wanted or names.get(p, "").lower() == wanted.lower()), None)
+    if action != "list" and grantee is None:
+        if "@" not in wanted:
+            raise InvalidInput(
+                "with_user must be the email address of a user on this server"
+                + (", or an id that action=list shows." if action == "revoke" else ".")
+            )
         found = await j.call(
             [
-                ("Principal/query", {"accountId": acc, "filter": {"email": with_user.strip()}}, "q"),
+                ("Principal/query", {"accountId": acc, "filter": {"email": wanted}}, "q"),
                 (
                     "Principal/get",
                     {"accountId": acc, "#ids": ref("q", "Principal/query", "/ids"), "properties": ["id", "name", "email", "type"]},
@@ -1634,7 +1650,10 @@ async def share_mailbox(
                 #         on, and it is off by default. Without it nobody can share a mailbox by address.
                 raise Refused(
                     "This server does not let users look up other users, so the address cannot be resolved; nothing was changed.",
-                    hint="An administrator has to allow directory queries once: Sharing.allowDirectoryQueries = true, then "
+                    hint=(
+                        "Pass the id that action=list shows for the share instead of the address. Otherwise: " if action == "revoke" else ""
+                    )
+                    + "An administrator has to allow directory queries once: Sharing.allowDirectoryQueries = true, then "
                     "ReloadSettings (admin tool set_object: type 'Sharing', update {'singleton': {'allowDirectoryQueries': true}}, "
                     "reload=true).",
                 )
@@ -1642,15 +1661,11 @@ async def share_mailbox(
         people = found.get("g", "Principal/get").get("list", [])
         if len(people) != 1:
             raise NotFound(f"No user with the address '{with_user}' on this server.")
-        grantee = people[0]
-        if grantee["id"] == acc:
+        person = people[0]
+        grantee = person["id"]
+        if grantee == acc:
             raise InvalidInput("This is the account itself.")
-        principal_ids = sorted(set(principal_ids) | {grantee["id"]})
-
-    names: dict[str, str] = {}
-    if principal_ids:
-        got = await j.one("Principal/get", {"accountId": acc, "ids": principal_ids, "properties": ["id", "name", "email"]}, [PRINCIPALS])
-        names = {p["id"]: p.get("email") or p.get("name") or p["id"] for p in got.get("list", [])}
+        names[grantee] = person.get("email") or person.get("name") or grantee
 
     def overview() -> dict[str, dict[str, str]]:
         by_user: dict[str, dict[str, str]] = {}
@@ -1659,13 +1674,24 @@ async def share_mailbox(
                 by_user.setdefault(names.get(pid, pid), {})[idx.path(mid)] = _level_of(rights)
         return by_user
 
+    def unresolved() -> str | None:
+        ids = sorted({pid for share in current.values() for pid in share} - names.keys())
+        if not ids:
+            return None
+        return (
+            f"The server gives no name for: {', '.join(ids)}. These are user ids, not addresses. Either users may not look up "
+            "others here (Sharing.allowDirectoryQueries is off, the default of Stalwart 1.x) or the user no longer exists. "
+            "action=revoke accepts the id as with_user."
+        )
+
     if action == "list":
-        return {"account": _account_name(s, acc), "shared_with": overview() or None}
+        out = {"account": _account_name(s, acc), "shared_with": overview() or None}
+        return out | ({"names_unresolved": note} if (note := unresolved()) else {})
 
     assert grantee is not None
-    pid = grantee["id"]
+    pid = grantee
     targets = [idx.resolve(mailbox)["id"]] if mailbox else list(current)
-    who = names.get(pid, with_user)
+    who = names.get(pid, pid)
     if action == "grant":
         if not confirm:
             raise Refused(
@@ -1687,12 +1713,13 @@ async def share_mailbox(
         else:
             current.get(mid, {}).pop(pid, None)
     drop_mailbox_cache(j)
-    out: dict[str, Any] = {
+    out = {
         "account": _account_name(s, acc),
         "user": who,
         "granted" if action == "grant" else "revoked": len(ok_ids),
         "level": level if action == "grant" else None,
         "shared_with": overview() or None,
+        "names_unresolved": unresolved(),
     }
     if failed:
         out["failed"] = {idx.path(m): e for m, e in failed.items()}

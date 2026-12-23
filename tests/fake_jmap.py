@@ -1300,7 +1300,7 @@ class FakeStalwart:
         if access[account_id]:
             return _problem(403, "about:blank", "Account is read-only.")
         if self.v1 and not self._is_owner(user, account_id):
-            return _problem(403, "about:blank", "Files can only be uploaded to your own account.")
+            return _problem(403, "about:blank", "Files can only be uploaded to your own account.", title="Forbidden")
         data = await request.body()
         if len(data) > MAX_SIZE_UPLOAD:
             return _problem(400, ERR_PREFIX + "limit", "Upload too large.", limit="maxSizeUpload")
@@ -2150,6 +2150,8 @@ class FakeStalwart:
 
     def _principal_get(self, ctx: _Ctx, acc: _Account, args: dict) -> dict:
         principals = self._principals()
+        if not self.directory_queries:  # someone who merely received a share stays unnamed (1.3.2: principal/get.rs)
+            principals = {pid: p for pid, p in principals.items() if pid in self._access(ctx.user)}
         ids = args.get("ids")
         props = args.get("properties")
         found, missing = [], []
@@ -2507,7 +2509,12 @@ class FakeStalwart:
             script = acc.scripts[sid] = {"id": sid, "name": name, "isActive": False, "blobId": None}
         script["blobId"] = self._put_blob(acc, f"# generated, vacation {'on' if enabled else 'off'}\n".encode(), "application/sieve")
         active = next((s for s in acc.scripts.values() if s["isActive"]), None)
-        if self.v1 and active and active is not script and b'include :personal "managed"' in acc.blobs[active["blobId"]][0]:
+        if (
+            self.v1
+            and active
+            and active is not script
+            and re.search(rb'include :personal (:optional )?"managed"', acc.blobs[active["blobId"]][0])
+        ):
             return
         if enabled and active:
             active["isActive"] = False

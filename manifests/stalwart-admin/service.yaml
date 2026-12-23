@@ -538,7 +538,8 @@ tools:
 - name: stalwart-admin.list_tasks
   title: List Background Tasks
   description: Pending, retrying and failed background tasks (DKIM, DNS, ACME, spam training, account maintenance). failed_only
-    also covers tasks that keep failing (status Stalled, Stalwart 1.x).
+    also covers tasks that keep failing (status Stalled, Stalwart 1.x). Sorted by due date; a note says when limit cut the
+    list.
   annotations:
     readOnlyHint: true
     destructiveHint: false

@@ -7,6 +7,8 @@ Operating rules, learned against a production Stalwart 0.16 and checked against 
         broken server: TCP connects, TLS is reset.
 @gotcha HTTP 429 is ambiguous: throttling (harmless, retry once after a pause) or a
         brute-force ban (stop). The body tells them apart; when in doubt, assume a ban.
+@gotcha HTTP 403 is ambiguous too: a refused login, a blocked IP, an exceeded quota or a refused
+        upload. Only the last two leave the credential alone, see `_harmless_403`.
 @gotcha A bad `sinceState` on Email/changes answers HTTP 400 for the WHOLE request, not
         as a method error, and takes down every other call batched with it. Changes
         calls therefore always go alone (`isolated=True`), and both the 400 and the
@@ -35,6 +37,7 @@ from .errors import (
     AuthRejected,
     IpBlocked,
     MethodError,
+    QuotaExceeded,
     RateLimited,
     ResyncRequired,
     StalwartError,
@@ -70,6 +73,38 @@ def _looks_like_ban(body: str) -> bool:
     if any(word in b for word in ("blocked", "banned", "too many auth", "brute")):
         return True
     return not any(word in b for word in ("ratelimit", "rate limit", "error:limit", "too many requests"))
+
+
+_QUOTA_TITLES = {"quota exceeded", "tenant quota exceeded"}
+_UPLOAD_REFUSED = "files can only be uploaded to your own account"
+
+
+def _harmless_403(resp: httpx.Response) -> StalwartError | None:
+    """The error to raise for a 403 that says nothing about the login, None for a rejected login.
+
+    @warn The title "Forbidden" proves nothing. Stalwart (0.16.27 and 1.3.2) sends it for a
+          credential used from an IP it is not allowed for, which counts towards the ban
+          ("You do not have enough permissions …"), and for a blocked IP (detail "Forbidden").
+          Hence a list of known harmless answers; everything else counts as a rejected login,
+          because extra attempts extend a ban.
+    @gotcha Missing JMAP permissions never get here: they are method errors in an HTTP 200.
+    """
+    try:
+        problem = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(problem, dict):
+        return None
+    title, detail = str(problem.get("title") or ""), str(problem.get("detail") or "")
+    if title.lower() in _QUOTA_TITLES:
+        return QuotaExceeded(
+            f"Stalwart refused the request: {title}.",
+            hint="The credential is fine. Free some space (empty Trash and Junk) or have an administrator raise the quota.",
+            details={"detail": detail[:400]},
+        )
+    if title.lower() == "forbidden" and detail.lower().startswith(_UPLOAD_REFUSED):
+        return StalwartError("Stalwart refused the upload (HTTP 403).", hint="The credential is fine.", details={"detail": detail[:400]})
+    return None
 
 
 @dataclass
@@ -243,6 +278,8 @@ class Jmap:
             if status < 400:
                 return resp
             body = resp.text[:2000]
+            if status == 403 and (refused := _harmless_403(resp)):
+                raise refused
             if status in (401, 403):
                 self.rt.quarantine.mark(self.cred)
                 self.rt.sessions.pop(self.cred.fingerprint, None)

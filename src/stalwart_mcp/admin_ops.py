@@ -925,9 +925,16 @@ async def list_tasks(j: Jmap, *, failed_only: bool = False, task_type: str | Non
         statuses = ["Failed", "Stalled"] if (await j.session()).is_v1 else ["Failed"]
     limit = max(1, min(limit, 500))
     tasks: list[dict] = []
+    totals: dict[str, int] = {}
     for status_ in statuses:
         by_status = {**filt, "status": status_} if status_ else filt
-        tasks += (await mquery(j, "Task", filter=by_status, sort=[{"property": "due", "isAscending": True}], limit=limit))[0]
+        found, q = await mquery(j, "Task", filter=by_status, sort=[{"property": "due", "isAscending": True}], limit=limit, total=True)
+        tasks += found
+        totals[status_ or "all"] = q.get("total") or len(found)
+    # @gotcha Failed tasks have no `due`: the server stores "never" and leaves the property out.
+    #         They sort last, as in the server's own order; sorted first they would push every
+    #         stalled task out of the list.
+    tasks.sort(key=lambda t: (not t.get("due"), t.get("due") or ""))
     tasks = tasks[:limit]
     out = []
     for t in tasks:
@@ -946,7 +953,13 @@ async def list_tasks(j: Jmap, *, failed_only: bool = False, task_type: str | Non
                 }
             )
         )
-    return {"count": len(out), "tasks": out}
+    result: dict[str, Any] = {"count": len(out), "tasks": out}
+    total = sum(totals.values())
+    if total > len(out):
+        result["total"] = total
+        per_status = f" ({', '.join(f'{n} {name}' for name, n in totals.items())})" if failed_only else ""
+        result["note"] = f"List cut: {len(out)} of {total} tasks shown{per_status}. Raise limit (at most 500) or set task_type."
+    return result
 
 
 async def run_task(
